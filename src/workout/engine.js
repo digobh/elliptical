@@ -7,7 +7,7 @@
 //   'segment'  { index, segment, level }
 //   'tick'     { elapsed, total, index, segmentElapsed, segmentRemaining, level }
 
-import { totalDuration, pctToLevel } from './circuits.js?v=38';
+import { totalDuration, pctToLevel } from './circuits.js?v=40';
 
 export class WorkoutEngine extends EventTarget {
   constructor(machine, { now = () => performance.now() } = {}) {

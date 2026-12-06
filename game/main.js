@@ -3,22 +3,23 @@
 // coach voice, history) read-only; game logic is in rules.js and the look in
 // themes/. Workouts played here are saved to the same history.
 
-import { pickAndConnect } from '../src/ble/connect.js?v=38';
-import { FtmsMachine } from '../src/ble/ftms-device.js?v=38';
-import { SimulatedMachine } from '../src/ble/simulator.js?v=38';
-import { CIRCUITS, totalDuration } from '../src/workout/circuits.js?v=38';
-import { WorkoutEngine } from '../src/workout/engine.js?v=38';
-import { DIFFICULTIES, DIFFICULTY_KEYS, applyDifficulty, ceilingFor } from '../src/workout/difficulty.js?v=38';
-import { CadenceCoach, MovementWatcher } from '../src/workout/coach.js?v=38';
-import { WorkoutRecorder } from '../src/workout/recorder.js?v=38';
-import { saveWorkout } from '../src/workout/history.js?v=38';
-import { CoachAudio } from '../src/ui/coach-audio.js?v=38';
-import { CoachTalk, isHard } from '../src/workout/talk.js?v=38';
-import { Voice } from '../src/ui/voice.js?v=38';
-import { describeError } from '../src/errors.js?v=38';
-import { segClipId } from '../tools/voice-script.mjs?v=38';
-import { GameRules, GAME_NAME, biomeFor } from './rules.js?v=38';
-import { createCanyonJet } from './themes/canyon-jet.js?v=38';
+import { pickAndConnect } from '../src/ble/connect.js?v=40';
+import { FtmsMachine } from '../src/ble/ftms-device.js?v=40';
+import { SimulatedMachine } from '../src/ble/simulator.js?v=40';
+import { CIRCUITS, totalDuration } from '../src/workout/circuits.js?v=40';
+import { WorkoutEngine } from '../src/workout/engine.js?v=40';
+import { DIFFICULTIES, DIFFICULTY_KEYS, applyDifficulty, ceilingFor } from '../src/workout/difficulty.js?v=40';
+import { CadenceCoach, MovementWatcher } from '../src/workout/coach.js?v=40';
+import { WorkoutRecorder } from '../src/workout/recorder.js?v=40';
+import { saveWorkout } from '../src/workout/history.js?v=40';
+import { CoachAudio } from '../src/ui/coach-audio.js?v=40';
+import { CoachTalk, isHard } from '../src/workout/talk.js?v=40';
+import { Voice } from '../src/ui/voice.js?v=40';
+import { describeError } from '../src/errors.js?v=40';
+import { segClipId } from '../tools/voice-script.mjs?v=40';
+import { GameRules, GAME_NAME, biomeFor } from './rules.js?v=40';
+import { createCanyonJet } from './themes/canyon-jet.js?v=40';
+import { createCanyon3D } from './themes/canyon-3d.js?v=40';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -109,6 +110,14 @@ function renderMissions() {
     b.onclick = () => { setPref('diff', k); renderMissions(); };
     return b;
   }));
+  const view = pref('view', '3d');
+  $('g-view').replaceChildren(...[['3d', '3D'], ['2d', 'RETRO 2D']].map(([k, label]) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.className = k === view ? 'on' : '';
+    b.onclick = () => { setPref('view', k); renderMissions(); };
+    return b;
+  }));
   const hs = highScores();
   $('g-list').replaceChildren(...CIRCUITS.map((base) => {
     const c = applyDifficulty(base, diff);
@@ -125,11 +134,30 @@ function renderMissions() {
 }
 
 // ---------- Mission ----------
-const canvas = $('g-canvas');
-const theme = createCanyonJet(canvas);
+// View: 3D chase camera (default) or the retro 2D top-down. Each needs its own canvas.
+let theme = null, themeView = null;
+function useView(view) {
+  if (theme && themeView === view) return;
+  theme?.destroy?.();
+  const old = $('g-canvas');
+  const canvas = document.createElement('canvas');
+  canvas.id = 'g-canvas';
+  canvas.className = view === '3d' ? 'view3d' : 'view2d';
+  canvas.setAttribute('aria-label', 'Game');
+  old.replaceWith(canvas);
+  try {
+    theme = view === '3d' ? createCanyon3D(canvas) : createCanyonJet(canvas);
+    themeView = view;
+  } catch (e) {
+    log(`3D not available (${describeError(e)}), using retro view`);
+    const c2 = document.createElement('canvas'); c2.id = 'g-canvas'; c2.className = 'view2d'; canvas.replaceWith(c2);
+    theme = createCanyonJet(c2); themeView = '2d';
+  }
+}
 
 function startMission(base, difficulty) {
   unlockAudio();
+  useView(pref('view', '3d'));
   const circuit = applyDifficulty(base, difficulty);
   const engine = new WorkoutEngine(machine);
   engine.load(circuit);

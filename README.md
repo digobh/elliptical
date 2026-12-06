@@ -47,7 +47,12 @@ change) and sends **enemies** at you – on pace your guns shoot them down, too 
 armour. Five terrains by resistance (meadows, desert, snow, volcano, recovery lagoon), each with its
 own enemies; scroll speed follows your pedalling. Recoveries are fuel stations that repair a shield and
 armour; combos build while you're on pace; mini-challenges (Burst, Gorge, Escape, Storm) every 2–3
-minutes. INFO shows the raw machine data (troubleshooting auto-pause). The circuit,
+minutes. INFO shows the raw machine data (troubleshooting auto-pause).
+
+**Views:** a **3D chase camera** (default, `game/themes/canyon-3d.js`, Three.js r170 vendored in
+`game/vendor/`, MIT) – canyon walls rise and close in with resistance, bridges to fly under at each
+change, enemies and the drone in 3D, field of view widens with speed – or the **Retro 2D** top-down
+view. Choose on the mission screen; both share the same rules. The circuit,
 resistance control and Jessica work exactly as in the main app (shared modules, imported read-only);
 game logic is theme-independent (`game/rules.js`, unit-tested) and each look is a theme
 (`game/themes/canyon-jet.js`). Missions are saved to the same History, with hi-scores per mission.

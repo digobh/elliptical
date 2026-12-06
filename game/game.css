@@ -37,7 +37,8 @@ html, body { margin: 0; background: var(--bg); color: var(--text); font-family: 
 /* Play */
 .play { padding: 0 0 16px; gap: 10px; }
 .stage { position: relative; width: 100%; max-width: 520px; }
-#g-canvas { width: 100%; aspect-ratio: 180 / 320; max-height: 76dvh; display: block; image-rendering: pixelated; image-rendering: crisp-edges; background: #000; margin: 0 auto; }
+#g-canvas { width: 100%; aspect-ratio: 180 / 320; max-height: 76dvh; display: block; background: #000; margin: 0 auto; }
+#g-canvas.view2d { image-rendering: pixelated; image-rendering: crisp-edges; }
 .hud { position: absolute; left: 0; right: 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; padding: 8px 10px; pointer-events: none; text-shadow: 2px 2px 0 #000; }
 .hud.top { top: 0; background: linear-gradient(#000a, transparent); }
 .hud.bottom { bottom: 0; background: linear-gradient(transparent, #000b); align-items: end; }
@@ -94,3 +95,4 @@ html, body { margin: 0; background: var(--bg); color: var(--text); font-family: 
 .diag { font-family: ui-monospace, monospace; font-size: 11px; color: var(--yellow); padding: 4px 14px; width: 100%; max-width: 520px; }
 .hud .fuel + .fuel { margin-top: 3px; }
 .small-pbtn { font-size: 9px; padding: 10px 8px; }
+.seg-row { display: flex; align-items: center; gap: 10px; }
