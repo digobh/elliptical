@@ -37,6 +37,16 @@ A web app that plays circuit workouts on a ProForm elliptical. It connects over 
 
 **Live app:** https://digobh.github.io/elliptical/ (open in Chrome on Android, or **Bluefy** on iPhone/iPad)
 
+## Quiver Raid (game mode, `game/`)
+
+An 80s-arcade take on the same workouts: **…/elliptical/game/**. Your legs are the only controller:
+keep the pace and the attack drone stays behind your jet; fall behind and it catches you (you lose a
+shield, the workout carries on). Recoveries are fuel stations that repair a shield; combos build while
+you're on pace; mini-challenges (Burst, Gorge, Escape, Storm) every 2–3 minutes. The circuit,
+resistance control and Jessica work exactly as in the main app (shared modules, imported read-only);
+game logic is theme-independent (`game/rules.js`, unit-tested) and each look is a theme
+(`game/themes/canyon-jet.js`). Missions are saved to the same History, with hi-scores per mission.
+
 ## Run it locally
 
 ```bash

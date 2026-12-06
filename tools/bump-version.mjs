@@ -4,12 +4,13 @@
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-const files = ['index.html'];
+const files = ['index.html', 'game/index.html'];
 const walk = (d) => readdirSync(d).forEach((f) => {
   const p = join(d, f);
   statSync(p).isDirectory() ? walk(p) : p.endsWith('.js') && files.push(p);
 });
 walk('src');
+walk('game');   // Quiver Raid imports the same modules
 
 const current = Number(readFileSync('index.html', 'utf8').match(/main\.js\?v=(\d+)/)[1]);
 const next = current + 1;
