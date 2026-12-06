@@ -4,7 +4,7 @@
 // view = { speed, paused, segIndex, zone {biome,width,kind}, next {biome,width,kind,inS}|null,
 //          gap, maxGap, chasing, invulnerable, enemies, shooting }
 
-import * as THREE from '../vendor/three.module.min.js?v=40';
+import * as THREE from '../vendor/three.module.min.js?v=41';
 
 const BIOMES = [
   { name: 'MEADOWS', sky: 0x8fc8ff, fog: 0xa9d6ff, ground: [0x3c9a3f, 0x2f7d32], wall: [0x5e8f3e, 0x7a6a4a], water: 0x2b62c9, prop: 'tree' },
@@ -179,7 +179,7 @@ export function createCanyon3D(canvas) {
   scene.add(drone);
 
   const enemyGeos = [new THREE.OctahedronGeometry(1.4, 0), new THREE.BoxGeometry(3, 1.4, 2), new THREE.ConeGeometry(1.4, 4, 5), new THREE.TetrahedronGeometry(1.8, 0)];
-  const enemyMats = ENEMY_COLORS.map((c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true, emissive: new THREE.Color(c).multiplyScalar(0.25) }));
+  const enemyMats = ENEMY_COLORS.map((c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true, emissive: new THREE.Color(c).multiplyScalar(0.5) }));
   const enemyMeshes = new Map();
   const enemyPos = new Map();
 
@@ -299,7 +299,7 @@ export function createCanyon3D(canvas) {
       if (e.resolved === 'down') continue;
       seen.add(e.id);
       let m = enemyMeshes.get(e.id);
-      if (!m) { m = new THREE.Mesh(enemyGeos[Math.min(3, e.biome)], enemyMats[Math.min(3, e.biome)]); scene.add(m); enemyMeshes.set(e.id, m); }
+      if (!m) { m = new THREE.Mesh(enemyGeos[Math.min(3, e.biome)], enemyMats[Math.min(3, e.biome)]); m.scale.setScalar(2); scene.add(m); enemyMeshes.set(e.id, m); }
       const ez = jetZ - Math.max(-0.3, e.d) * 120;
       const half = shapeAt(ez).half;
       let ex = path(ez) + e.lane * half * 0.6;
