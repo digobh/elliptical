@@ -3,22 +3,22 @@
 // coach voice, history) read-only; game logic is in rules.js and the look in
 // themes/. Workouts played here are saved to the same history.
 
-import { pickAndConnect } from '../src/ble/connect.js?v=34';
-import { FtmsMachine } from '../src/ble/ftms-device.js?v=34';
-import { SimulatedMachine } from '../src/ble/simulator.js?v=34';
-import { CIRCUITS, totalDuration } from '../src/workout/circuits.js?v=34';
-import { WorkoutEngine } from '../src/workout/engine.js?v=34';
-import { DIFFICULTIES, DIFFICULTY_KEYS, applyDifficulty, ceilingFor } from '../src/workout/difficulty.js?v=34';
-import { CadenceCoach, MovementWatcher } from '../src/workout/coach.js?v=34';
-import { WorkoutRecorder } from '../src/workout/recorder.js?v=34';
-import { saveWorkout } from '../src/workout/history.js?v=34';
-import { CoachAudio } from '../src/ui/coach-audio.js?v=34';
-import { CoachTalk, isHard } from '../src/workout/talk.js?v=34';
-import { Voice } from '../src/ui/voice.js?v=34';
-import { describeError } from '../src/errors.js?v=34';
-import { segClipId } from '../tools/voice-script.mjs?v=34';
-import { GameRules, GAME_NAME } from './rules.js?v=34';
-import { createCanyonJet } from './themes/canyon-jet.js?v=34';
+import { pickAndConnect } from '../src/ble/connect.js?v=38';
+import { FtmsMachine } from '../src/ble/ftms-device.js?v=38';
+import { SimulatedMachine } from '../src/ble/simulator.js?v=38';
+import { CIRCUITS, totalDuration } from '../src/workout/circuits.js?v=38';
+import { WorkoutEngine } from '../src/workout/engine.js?v=38';
+import { DIFFICULTIES, DIFFICULTY_KEYS, applyDifficulty, ceilingFor } from '../src/workout/difficulty.js?v=38';
+import { CadenceCoach, MovementWatcher } from '../src/workout/coach.js?v=38';
+import { WorkoutRecorder } from '../src/workout/recorder.js?v=38';
+import { saveWorkout } from '../src/workout/history.js?v=38';
+import { CoachAudio } from '../src/ui/coach-audio.js?v=38';
+import { CoachTalk, isHard } from '../src/workout/talk.js?v=38';
+import { Voice } from '../src/ui/voice.js?v=38';
+import { describeError } from '../src/errors.js?v=38';
+import { segClipId } from '../tools/voice-script.mjs?v=38';
+import { GameRules, GAME_NAME, biomeFor } from './rules.js?v=38';
+import { createCanyonJet } from './themes/canyon-jet.js?v=38';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -33,6 +33,7 @@ const highScores = () => { try { return JSON.parse(localStorage.getItem(HS_KEY) 
 
 let machine = null;
 let lastData = {};
+let lastDataAt = 0;
 let game = null; // everything about the mission in progress
 
 // ---------- Audio: Jessica + 8-bit sound effects ----------
@@ -69,6 +70,7 @@ function sfx(kind) {
   if (kind === 'challenge') tone(660, 0, 0.1), tone(660, 0.15, 0.1), tone(990, 0.3, 0.2);
   if (kind === 'shield') tone(523, 0, 0.1, 'triangle'), tone(784, 0.1, 0.15, 'triangle');
   if (kind === 'warn') tone(1200, 0, 0.06, 'square', 0.05);
+  if (kind === 'pop') tone(700, 0, 0.08, 'square', 0.06, 120);
 }
 
 // ---------- Connect ----------
@@ -78,7 +80,7 @@ if (!FtmsMachine.isSupported()) {
   $('g-warn').textContent = 'No Bluetooth in this browser – use Bluefy (iPhone) or Chrome. Simulator works anywhere.';
 }
 async function useMachine(m, connected) {
-  m.addEventListener('data', (e) => { lastData = { ...lastData, ...e.detail }; });
+  m.addEventListener('data', (e) => { lastData = { ...lastData, ...e.detail }; lastDataAt = Date.now(); });
   m.addEventListener('disconnect', onDisconnect);
   if (!connected) await m.connect();
   machine = m;
@@ -136,10 +138,10 @@ function startMission(base, difficulty) {
     base, circuit, difficulty, engine,
     rules: new GameRules({ difficulty }),
     coach: new CadenceCoach(),
-    watcher: new MovementWatcher(),
+    watcher: new MovementWatcher({ stopAfterS: 15 }),
     talk: new CoachTalk({ chattiness: { quiet: [1e9, 1e9], normal: [120, 180], chatty: [60, 90] }[pref('chatty', 'chatty')] ?? [60, 90] }),
     recorder: new WorkoutRecorder({ circuit: { ...circuit, name: `${GAME_NAME}: ${circuit.name}` }, difficulty, machineKind: machine.kind }),
-    lastLevel: null, levelUp: false, autoPaused: false, pace: null,
+    lastLevel: null, levelUp: false, autoPaused: false, pace: null, goal: null, biome: null, warnedWave: false,
   };
   engine.addEventListener('segment', (e) => {
     const { index, segment, level } = e.detail;
@@ -173,23 +175,38 @@ function loop(now) {
   if (!game) return;
   const dt = Math.min(0.1, (now - game.last) / 1000);
   game.last = now;
-  const { engine, rules } = game;
+  const { engine, rules, circuit } = game;
   const running = engine.state === 'running';
   const idx = Math.max(0, engine.index);
-  const seg = game.circuit.segments[idx];
+  const seg = circuit.segments[idx];
+  const segStart = circuit.segments.slice(0, idx).reduce((a, x) => a + x.duration, 0);
+  const segRemaining = seg.duration - (engine.elapsed - segStart);
+  const range = machine.range;
+  const level = engine.levelFor(idx);
+  const prevLevel = idx > 0 ? engine.levelFor(idx - 1) : level;
+  const nseg = circuit.segments[idx + 1];
+  const next = nseg ? { level: engine.levelFor(idx + 1), kind: nseg.kind ?? 'work', inS: segRemaining, hard: isHard(nseg) } : null;
   if (running) {
-    const segStart = game.circuit.segments.slice(0, idx).reduce((a, x) => a + x.duration, 0);
-    const events = rules.step(dt, { pace: game.pace, seg, segIndex: idx, hard: isHard(seg), levelUp: game.levelUp, segRemaining: seg.duration - (engine.elapsed - segStart) });
+    const events = rules.step(dt, { pace: game.pace, seg, segIndex: idx, hard: isHard(seg), levelUp: game.levelUp,
+      segRemaining, level, prevLevel, range, next });
     game.levelUp = false;
     events.forEach(onGameEvent);
   }
-  const level = engine.levelFor(idx);
+  const frac = (l) => (l - range.min) / Math.max(1, range.max - range.min);
+  const zone = { biome: biomeFor(level, range, seg.kind ?? 'work'), width: frac(level), kind: seg.kind ?? 'work' };
+  if (zone.biome !== game.biome && running) {
+    if (game.biome != null) banner(theme.biomeName(zone.biome), 'good');
+    game.biome = zone.biome;
+  }
+  const shooting = (game.pace ?? 0) >= rules.c.shootPace && rules.enemies.some((e) => !e.resolved && e.d < 0.7);
   theme.frame(dt, {
-    playerSpeed: running ? rules.playerSpeed || 30 : 0, gap: rules.gap, maxGap: rules.c.maxGap,
-    levelFrac: (level - machine.range.min) / Math.max(1, machine.range.max - machine.range.min),
-    chasing: running && rules.chaserSpeed > 0, invulnerable: rules.invulnerable, paused: !running,
+    speed: running ? Math.max(0.2, game.pace ?? 1) : 0, paused: !running,
+    segIndex: idx, zone,
+    next: next ? { biome: biomeFor(next.level, range, next.kind), width: frac(next.level), kind: next.kind, inS: next.inS } : null,
+    gap: rules.gap, maxGap: rules.c.maxGap, chasing: running && rules.chaserSpeed > 0,
+    invulnerable: rules.invulnerable, enemies: rules.enemies, shooting,
   });
-  renderHud(level, seg);
+  renderHud(level, seg, segRemaining);
   requestAnimationFrame(loop);
 }
 
@@ -197,6 +214,10 @@ function onGameEvent(e) {
   theme.event(e);
   if (e.type === 'hit') { sfx('hit'); banner(e.shields > 0 ? 'SHIELD LOST!' : 'HIT!', 'bad'); navigator.vibrate?.(200); }
   if (e.type === 'combo') sfx('combo');
+  if (e.type === 'enemy-wave' && !game.warnedWave) { banner('INCOMING!', 'bad'); sfx('warn'); }
+  if (e.type === 'enemy-wave') game.warnedWave = true;
+  if (e.type === 'enemy-down') { sfx('pop'); }
+  if (e.type === 'enemy-hit') { sfx('hit'); banner(`ARMOUR ${e.armor}%`, 'bad'); navigator.vibrate?.(80); }
   if (e.type === 'shield-up') { sfx('shield'); banner('+1 SHIELD', 'good'); }
   if (e.type === 'station') banner('FUEL STATION', 'good');
   if (e.type === 'fuel-low') { sfx('warn'); banner('LOW FUEL', 'bad'); }
@@ -219,28 +240,45 @@ function banner(text, cls = '') {
   bannerTimer = setTimeout(() => { b.hidden = true; }, 1600);
 }
 
-function renderHud(level, seg) {
+function renderHud(level, seg, segRemaining) {
   const { rules, engine } = game;
   $('h-score').textContent = Math.round(rules.score).toLocaleString();
   $('h-combo').textContent = `×${rules.combo}`;
   $('h-shields').textContent = '♥'.repeat(rules.shields) + '♡'.repeat(rules.c.maxShields - rules.shields);
   $('h-fuel').style.width = `${rules.fuel}%`;
   $('h-fuel').style.background = rules.fuel < 20 ? 'var(--red)' : 'var(--green)';
+  $('h-armor').style.width = `${rules.armor}%`;
+  $('h-armor').style.background = rules.armor < 50 ? 'var(--red)' : 'var(--blue)';
   const gp = Math.round((rules.gap / rules.c.maxGap) * 100);
   $('h-gap').style.height = `${gp}%`;
   $('h-gap').style.background = gp < 30 ? 'var(--red)' : gp < 60 ? 'var(--yellow)' : 'var(--green)';
-  const idx = Math.max(0, engine.index);
-  const segStart = game.circuit.segments.slice(0, idx).reduce((a, x) => a + x.duration, 0);
   $('h-seg').textContent = engine.state === 'idle' ? 'READY' : seg.label.toUpperCase();
-  $('h-left').textContent = fmt(seg.duration - (engine.elapsed - segStart));
+  $('h-left').textContent = fmt(segRemaining);
   $('h-level').textContent = level;
   $('g-time').textContent = `${fmt(engine.elapsed)} / ${fmt(engine.total)}`;
-  const p = game.pace;
-  const pe = $('h-pace');
-  if (p == null) { pe.textContent = game.coach.learning && engine.state === 'running' ? 'LEARNING' : '–'; pe.className = 'pace'; }
-  else { pe.textContent = p < 0.9 ? `▲ ${Math.round(p * 100)}%` : p > 1.15 ? `▼ ${Math.round(p * 100)}%` : `✓ ${Math.round(p * 100)}%`; pe.className = `pace ${p < 0.9 ? 'up' : p > 1.15 ? 'down' : 'ok'}`; }
+
+  // Speed vs goal – the heart of the game
+  const cur = lastData.cadence, goal = game.goal;
+  $('sp-now').textContent = cur != null ? Math.round(cur) : '–';
+  $('sp-goal').textContent = goal != null ? goal : (game.coach.learning && engine.state === 'running' ? '…' : '–');
+  const meter = $('sp-meter');
+  if (cur != null && goal) {
+    const r = cur / goal;
+    // scale 70 %…130 % of goal across the bar
+    const pos = Math.max(0, Math.min(100, ((r - 0.7) / 0.6) * 100));
+    $('sp-mark').style.left = `${pos}%`;
+    meter.className = `spmeter ${r < 0.9 ? 'slow' : r < 0.95 ? 'near' : r > 1.3 ? 'fast' : 'ok'}`;
+    $('sp-hint').textContent = r < 0.9 ? '▲ FASTER' : r < 0.95 ? 'ALMOST' : r > 1.3 ? 'EASY…' : '✓ ON PACE';
+  } else {
+    meter.className = 'spmeter';
+    $('sp-hint').textContent = game.coach.learning && engine.state === 'running' ? 'LEARNING YOUR PACE' : '';
+  }
   const ch = rules.challenge;
   if (ch) $('h-ch-prog').style.width = `${Math.min(100, (ch.progress / ch.need) * 100)}%`;
+  if (!$('g-diag').hidden) {
+    const age = lastDataAt ? ((Date.now() - lastDataAt) / 1000).toFixed(1) : '–';
+    $('g-diag').textContent = `cad ${lastData.cadence ?? '–'} · ${lastData.speedKmh != null ? lastData.speedKmh.toFixed(1) : '–'} km/h · ${lastData.powerW ?? '–'} W · lvl ${lastData.resistance ?? '–'} · data ${age}s ago · ${game.watchState ?? '–'}`;
+  }
 }
 
 /** Once a second: pace, coach voice, recording, auto-pause. */
@@ -249,16 +287,23 @@ function everySecond() {
   const { engine, coach, watcher, talk, recorder } = game;
   const idx = Math.max(0, engine.index);
   const seg = game.circuit.segments[idx];
-  const status = watcher.update(lastData, Date.now());
+  // Auto-pause only on fresh data that keeps showing no movement for 15 s.
+  const fresh = lastDataAt && Date.now() - lastDataAt < 4000;
+  const status = fresh ? watcher.update(lastData, Date.now()) : 'stale';
+  game.watchState = status;
+  if (!fresh && engine.state === 'running' && lastDataAt) banner('SIGNAL…', '');
   if (engine.state === 'running' && status === 'stopped' && pref('autopause', true)) {
+    log(`auto-pause: cad ${lastData.cadence} speed ${lastData.speedKmh} W ${lastData.powerW}`);
     engine.pause(); game.autoPaused = true; banner('PAUSED', ''); speak(['paused'], 2);
   } else if (game.autoPaused && engine.state === 'paused' && status === 'moving') {
+    log('auto-resume');
     game.autoPaused = false; engine.start(); speak(['resumed'], 2);
   }
   if (engine.state !== 'running') return;
   const moving = MovementWatcher.isMoving(lastData);
   if (moving && (seg.kind === 'warmup' || engine.elapsed < 60)) coach.learn(lastData.cadence);
   const target = coach.targetFor(seg) ?? (coach.baseline ?? null);
+  game.goal = target ?? null;
   game.pace = target && lastData.cadence != null ? lastData.cadence / target : null;
   recorder.add(engine.elapsed, engine.levelFor(idx), lastData, { targetCadence: coach.targetFor(seg), moving });
   const segStart = game.circuit.segments.slice(0, idx).reduce((a, x) => a + x.duration, 0);
@@ -270,6 +315,9 @@ function everySecond() {
   });
   if (lines) speak(lines, lines[0] === 'ten-seconds' || lines[0] === 'one-minute' ? 2 : 1);
 }
+
+// INFO: show what the machine is sending, plus the pause log (for troubleshooting).
+$('g-info').onclick = () => { $('g-diag').hidden = !$('g-diag').hidden; $('g-log').hidden = $('g-diag').hidden; };
 
 $('g-start').onclick = () => {
   unlockAudio();
@@ -302,6 +350,7 @@ function finishMission() {
   const stats = [
     ['TIME', fmt(sum.durationS)], ['KCAL', sum.kcal], ['HITS', result.hits], ['BEST COMBO', `×${result.bestCombo}`],
     ['CHALLENGES', `${result.challengesWon}/${result.challengesWon + result.challengesLost}`], ['SHIELDS LEFT', result.shieldsLeft],
+    ['ENEMIES DOWN', result.enemiesDown], ['ENEMY HITS', result.enemyHits],
   ];
   $('d-stats').replaceChildren(...stats.map(([k, v]) => { const d = document.createElement('div'); d.innerHTML = '<b></b><span></span>'; d.querySelector('b').textContent = v; d.querySelector('span').textContent = k; return d; }));
   $('d-again').onclick = () => startMission(g.base, g.difficulty);

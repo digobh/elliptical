@@ -7,7 +7,7 @@
   <title>Quiver Raid</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="game.css?v=34">
+  <link rel="stylesheet" href="game.css?v=38">
 </head>
 <body>
   <!-- Title + connect -->
@@ -40,7 +40,8 @@
         <div><div class="lbl">SCORE</div><div id="h-score" class="big">0</div></div>
         <div class="mid"><div id="h-combo" class="combo">×1</div></div>
         <div class="right"><div id="h-shields" class="shields">♥♥♥</div>
-          <div class="fuel"><span>FUEL</span><div class="fuelbar"><i id="h-fuel"></i></div></div></div>
+          <div class="fuel"><span>FUEL</span><div class="fuelbar"><i id="h-fuel"></i></div></div>
+          <div class="fuel"><span>ARMOUR</span><div class="fuelbar"><i id="h-armor"></i></div></div></div>
       </div>
       <div id="h-challenge" class="challenge" hidden>
         <div id="h-ch-title" class="ch-title"></div>
@@ -51,13 +52,18 @@
       <div class="hud bottom">
         <div><div class="lbl" id="h-seg">READY</div><div id="h-left" class="big">0:00</div></div>
         <div class="mid"><div class="lbl">LEVEL</div><div id="h-level" class="big">–</div></div>
-        <div class="right"><div class="lbl">PACE</div><div id="h-pace" class="pace">–</div></div>
       </div>
       <div class="gapmeter" aria-label="Distance to the drone"><i id="h-gap"></i><span>DRONE</span></div>
     </div>
+    <div id="sp-meter" class="spmeter" aria-label="Speed versus goal">
+      <div class="sp-nums"><span><b id="sp-now">–</b><small>SPEED</small></span><span id="sp-hint" class="sp-hint"></span><span><b id="sp-goal">–</b><small>GOAL</small></span></div>
+      <div class="sp-bar"><i class="sp-zone"></i><i id="sp-mark" class="sp-mark"></i></div>
+    </div>
+    <div id="g-diag" class="diag" hidden></div>
     <div class="controls">
       <button id="g-start" class="pbtn primary">START</button>
       <button id="g-end" class="pbtn">END</button>
+      <button id="g-info" class="pbtn small-pbtn" aria-label="Show machine data">INFO</button>
       <span id="g-time" class="small dim"></span>
     </div>
     <div id="g-sim-panel" class="simpanel" hidden>
@@ -80,6 +86,6 @@
   </section>
 
   <div id="g-log" class="log" hidden></div>
-  <script type="module" src="main.js?v=34"></script>
+  <script type="module" src="main.js?v=38"></script>
 </body>
 </html>

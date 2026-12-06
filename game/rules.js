@@ -28,6 +28,14 @@ export const CONFIG = {
   hitPenalty: 2000,       // points lost per hit when out of shields
   challengeBonus: 3000,   // × combo
   challengeGapS: [120, 180],
+  // enemies: thrown at you ahead of (and during) a resistance climb
+  enemyLookaheadS: 12,    // start throwing enemies this long before a harder segment
+  enemyWaveS: [4, 6],     // seconds between waves
+  enemyTravelS: 4,        // time for an enemy to reach the jet
+  shootPace: 0.95,        // at or above: your guns shoot it down
+  safePace: 0.9,          // between safe and shoot: it veers off; below safe: it hits you
+  enemyDamage: 15,        // armour lost per enemy hit (armour 0 → a shield is lost)
+  enemyScore: 250,        // × combo
   // pursuer speed (relative to the required pace) by segment type; the circuit's
   // cadence target already asks more in sprints, so hard ≈ work
   chase: { warmup: 0, work: 1.0, hard: 1.02, recover: 0.8, cooldown: 0 },
@@ -40,6 +48,16 @@ export const CHALLENGES = {
   escape: { title: 'Escape', text: 'Open the gap to the max', limitS: 40 },
   climb: { title: 'Storm', text: 'Hold your pace through the climb for 20 s', limitS: 35 },
 };
+
+/**
+ * Terrain band for a resistance level: 0 meadows · 1 desert · 2 snow · 3 volcano;
+ * recovery segments are the lagoon (4). Each band has its own enemies in the theme.
+ */
+export function biomeFor(level, range, kind) {
+  if (kind === 'recover' || kind === 'cooldown') return 4;
+  const f = (level - range.min) / Math.max(1, range.max - range.min);
+  return Math.min(3, Math.floor(f * 4));
+}
 
 export class GameRules {
   constructor({ difficulty = 'intermediate', rng = Math.random, config = CONFIG } = {}) {
@@ -67,6 +85,12 @@ export class GameRules {
     this.playerSpeed = 0;
     this.chaserSpeed = 0;
     this.recentHits = [];
+    this.armor = 100;
+    this.enemies = [];
+    this.nextWaveAt = 0;
+    this.enemyId = 0;
+    this.enemiesDown = 0;
+    this.enemyHits = 0;
   }
 
   _nextGap(t) { const [a, b] = this.c.challengeGapS; return t + a + this.rng() * (b - a); }
@@ -110,6 +134,7 @@ export class GameRules {
     this.fuel = Math.max(0, Math.min(100, this.fuel));
     if (fuelBefore >= 20 && this.fuel < 20) ev.push({ type: 'fuel-low' });
 
+    if (kind === 'recover') this.armor = Math.min(100, this.armor + 20 * dt);
     // Recovery station repairs one shield
     if (kind === 'recover' && !this.stationShieldGiven && pace >= 0.8 && this.shields < c.maxShields) {
       this.stationShieldGiven = true;
@@ -159,9 +184,64 @@ export class GameRules {
     // Score: distance × combo (≈ 30 points a second on pace at ×1)
     this.score += this.playerSpeed * dt * this.combo;
 
+    // Enemies ahead of / during a climb
+    this._enemies(dt, s, kind, pace, ev);
+
     // Challenges
     this._challenges(dt, s, kind, pace, ev);
     return ev;
+  }
+
+  /** Is a harder segment coming up (or are we on one)? */
+  _hill(s, kind) {
+    const nxt = s.next;
+    const climbingSoon = nxt && nxt.level > (s.level ?? 0) && (nxt.kind ?? 'work') === 'work' && nxt.inS <= this.c.enemyLookaheadS;
+    const onHill = kind === 'work' && (s.hard || (s.level ?? 0) > (s.prevLevel ?? Infinity));
+    return climbingSoon || onHill;
+  }
+
+  _enemies(dt, s, kind, pace, ev) {
+    const c = this.c;
+    if (this._hill(s, kind) && s.pace != null && this.time >= this.nextWaveAt) {
+      const n = 1 + Math.floor(this.rng() * (this.aggression > 1 ? 3 : 2)); // 1–2 (advanced 1–3)
+      for (let i = 0; i < n; i++) {
+        this.enemies.push({ id: ++this.enemyId, d: 1 + i * 0.12, lane: this.rng() * 2 - 1, biome: biomeFor(s.next?.level ?? s.level ?? 1, s.range ?? { min: 1, max: 16 }, 'work'), resolved: false });
+      }
+      const [a, b] = c.enemyWaveS;
+      this.nextWaveAt = this.time + a + this.rng() * (b - a);
+      ev.push({ type: 'enemy-wave', count: n });
+    }
+    for (const e of this.enemies) {
+      e.d -= dt / c.enemyTravelS;
+      if (e.resolved) continue;
+      if (e.d <= 0.35 && pace >= c.shootPace) {
+        e.resolved = 'down';
+        this.enemiesDown++;
+        this.score += c.enemyScore * this.combo;
+        ev.push({ type: 'enemy-down', enemy: e, bonus: c.enemyScore * this.combo });
+      } else if (e.d <= 0) {
+        if (pace < c.safePace && this.invulnerable === 0 && this.time >= (this.enemyGraceUntil ?? 0)) {
+          this.enemyGraceUntil = this.time + 1.5;      // one hit per wave at most
+          e.resolved = 'hit';
+          this.enemyHits++;
+          this.armor -= c.enemyDamage;
+          ev.push({ type: 'enemy-hit', enemy: e, armor: Math.max(0, this.armor) });
+          if (this.armor <= 0) {
+            this.armor = 100;
+            this.hits++;
+            this.recentHits.push(this.time);
+            if (this.shields > 0) this.shields--;
+            this.combo = 1;
+            this.invulnerable = c.invulnerableS;
+            ev.push({ type: 'hit', shields: this.shields, by: 'enemy' });
+          }
+        } else {
+          e.resolved = 'miss';
+          ev.push({ type: 'enemy-miss', enemy: e });
+        }
+      }
+    }
+    this.enemies = this.enemies.filter((e) => e.d > -0.3);
   }
 
   _startChallenge(type, ev) {
@@ -205,6 +285,7 @@ export class GameRules {
       score: Math.round(this.score), hits: this.hits, bestCombo: this.bestCombo,
       challengesWon: this.challengesWon, challengesLost: this.challengesLost,
       shieldsLeft: this.shields, distance: Math.round(this.distance),
+      enemiesDown: this.enemiesDown, enemyHits: this.enemyHits,
     };
   }
 }

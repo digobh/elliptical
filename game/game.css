@@ -76,3 +76,21 @@ html, body { margin: 0; background: var(--bg); color: var(--text); font-family: 
 .grid b { display: block; font-size: 14px; margin-bottom: 6px; }
 .grid span { font-size: 7px; color: var(--dim); }
 .log { font-family: ui-monospace, monospace; font-size: 10px; color: var(--dim); white-space: pre-wrap; max-height: 120px; overflow: auto; padding: 8px 16px; }
+
+/* Speed vs goal meter */
+.spmeter { width: 100%; max-width: 520px; padding: 4px 14px 0; }
+.sp-nums { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; }
+.sp-nums span:first-child { text-align: left; } .sp-nums span:last-child { text-align: right; }
+.sp-nums b { font-size: 22px; display: block; }
+.sp-nums small { font-size: 7px; color: var(--dim); }
+.sp-hint { font-size: 10px; color: var(--dim); padding-bottom: 6px; }
+.sp-bar { position: relative; height: 16px; margin-top: 6px; background: #1d2436; border: 2px solid var(--line); }
+.sp-zone { position: absolute; top: 0; bottom: 0; left: 41.7%; width: 25%; background: #3ddc9733; border-left: 2px solid var(--green); border-right: 2px solid var(--green); }
+.sp-mark { position: absolute; top: -5px; bottom: -5px; width: 6px; margin-left: -3px; background: var(--text); left: 50%; transition: left .3s; }
+.spmeter.slow .sp-mark { background: var(--red); } .spmeter.slow .sp-hint, .spmeter.slow #sp-now { color: var(--red); }
+.spmeter.near .sp-mark { background: var(--yellow); } .spmeter.near .sp-hint, .spmeter.near #sp-now { color: var(--yellow); }
+.spmeter.ok .sp-mark { background: var(--green); } .spmeter.ok .sp-hint, .spmeter.ok #sp-now { color: var(--green); }
+.spmeter.fast .sp-mark { background: var(--blue); } .spmeter.fast .sp-hint { color: var(--blue); }
+.diag { font-family: ui-monospace, monospace; font-size: 11px; color: var(--yellow); padding: 4px 14px; width: 100%; max-width: 520px; }
+.hud .fuel + .fuel { margin-top: 3px; }
+.small-pbtn { font-size: 9px; padding: 10px 8px; }

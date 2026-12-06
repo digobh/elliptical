@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GameRules } from '../game/rules.js';
+import { GameRules, biomeFor } from '../game/rules.js';
 
 const rngFrom = (seed = 1) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const seg = (kind, extra = {}) => ({ label: 'x', kind, pct: 50, duration: 600, ...extra });
@@ -102,4 +102,50 @@ test('fairness: within 5 % of the target holds the gap; 10 % behind takes about 
   const firstHit = ev.findIndex((e) => e.type === 'hit');
   assert.ok(firstHit >= 0);
   assert.ok(behind.time > 55);
+});
+
+const hillAhead = { seg: seg('work'), segIndex: 3, hard: false };
+function runHill(g, secs, pace) {
+  const ev = [];
+  for (let i = 0; i < secs; i++) {
+    ev.push(...g.step(1, { pace, seg: seg('work'), segIndex: 3, level: 5, prevLevel: 5, range: { min: 1, max: 16 },
+      next: { level: 10, kind: 'work', inS: 10 }, hard: false, segRemaining: 200 }));
+  }
+  return ev;
+}
+
+test('a climb coming up throws enemies; on pace your guns shoot them down', () => {
+  const g = new GameRules({ rng: rngFrom(3) });
+  const ev = runHill(g, 20, 1.0);
+  assert.ok(ev.some((e) => e.type === 'enemy-wave'));
+  assert.ok(g.enemiesDown >= 3);
+  assert.equal(g.enemyHits, 0);
+  assert.equal(g.armor, 100);
+});
+
+test('slowing down on a climb: enemies hit you, armour drops, then a shield is lost', () => {
+  const g = new GameRules({ rng: rngFrom(3) });
+  const ev = runHill(g, 60, 0.8);
+  assert.ok(g.enemyHits >= 6);
+  assert.ok(ev.some((e) => e.type === 'hit' && e.by === 'enemy'));
+  assert.ok(g.shields < 3);
+});
+
+test('no enemies on the flat (nothing harder coming)', () => {
+  const g = new GameRules({ rng: rngFrom(3) });
+  for (let i = 0; i < 30; i++) g.step(1, { pace: 1, seg: seg('work'), segIndex: 3, level: 5, prevLevel: 5, next: { level: 4, kind: 'work', inS: 10 }, segRemaining: 200 });
+  assert.equal(g.enemyId, 0);
+});
+
+test('terrain bands by level', () => {
+  const r = { min: 1, max: 16 };
+  assert.deepEqual([1, 5, 9, 14, 16].map((l) => biomeFor(l, r, 'work')), [0, 1, 2, 3, 3]);
+  assert.equal(biomeFor(10, r, 'recover'), 4);
+});
+
+test('slowing on a climb for 40 s costs about one shield from enemies, not all of them', () => {
+  const g = new GameRules({ difficulty: 'advanced', rng: rngFrom(3) });
+  const ev = runHill(g, 40, 0.8);
+  const enemyShieldLosses = ev.filter((e) => e.type === 'hit' && e.by === 'enemy').length;
+  assert.ok(enemyShieldLosses <= 1, `lost ${enemyShieldLosses}`);
 });

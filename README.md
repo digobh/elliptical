@@ -41,8 +41,13 @@ A web app that plays circuit workouts on a ProForm elliptical. It connects over 
 
 An 80s-arcade take on the same workouts: **…/elliptical/game/**. Your legs are the only controller:
 keep the pace and the attack drone stays behind your jet; fall behind and it catches you (you lose a
-shield, the workout carries on). Recoveries are fuel stations that repair a shield; combos build while
-you're on pace; mini-challenges (Burst, Gorge, Escape, Storm) every 2–3 minutes. The circuit,
+shield, the workout carries on). A **speed vs goal** meter under the screen is the key to control.
+The terrain looks ahead: a harder segment narrows the canyon before you reach it (a bridge marks each
+change) and sends **enemies** at you – on pace your guns shoot them down, too slow and they damage your
+armour. Five terrains by resistance (meadows, desert, snow, volcano, recovery lagoon), each with its
+own enemies; scroll speed follows your pedalling. Recoveries are fuel stations that repair a shield and
+armour; combos build while you're on pace; mini-challenges (Burst, Gorge, Escape, Storm) every 2–3
+minutes. INFO shows the raw machine data (troubleshooting auto-pause). The circuit,
 resistance control and Jessica work exactly as in the main app (shared modules, imported read-only);
 game logic is theme-independent (`game/rules.js`, unit-tested) and each look is a theme
 (`game/themes/canyon-jet.js`). Missions are saved to the same History, with hi-scores per mission.
