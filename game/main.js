@@ -3,28 +3,31 @@
 // coach voice, history) read-only; game logic is in rules.js and the look in
 // themes/. Workouts played here are saved to the same history.
 
-import { pickAndConnect } from '../src/ble/connect.js?v=43';
-import { FtmsMachine } from '../src/ble/ftms-device.js?v=43';
-import { SimulatedMachine } from '../src/ble/simulator.js?v=43';
-import { CIRCUITS, totalDuration } from '../src/workout/circuits.js?v=43';
-import { WorkoutEngine } from '../src/workout/engine.js?v=43';
-import { DIFFICULTIES, DIFFICULTY_KEYS, applyDifficulty, ceilingFor } from '../src/workout/difficulty.js?v=43';
-import { CadenceCoach, MovementWatcher } from '../src/workout/coach.js?v=43';
-import { WorkoutRecorder } from '../src/workout/recorder.js?v=43';
-import { saveWorkout } from '../src/workout/history.js?v=43';
-import { CoachAudio } from '../src/ui/coach-audio.js?v=43';
-import { CoachTalk, isHard } from '../src/workout/talk.js?v=43';
-import { Voice } from '../src/ui/voice.js?v=43';
-import { describeError } from '../src/errors.js?v=43';
-import { segClipId } from '../tools/voice-script.mjs?v=43';
-import { GameRules, GAME_NAME, biomeFor } from './rules.js?v=43';
-import { createCanyonJet } from './themes/canyon-jet.js?v=43';
-import { createCanyon3D } from './themes/canyon-3d.js?v=43';
+import { pickAndConnect } from '../src/ble/connect.js?v=45';
+import { FtmsMachine } from '../src/ble/ftms-device.js?v=45';
+import { SimulatedMachine } from '../src/ble/simulator.js?v=45';
+import { CIRCUITS, totalDuration, pctToLevel } from '../src/workout/circuits.js?v=45';
+import { applyDuration, durationLimits } from '../src/workout/duration.js?v=45';
+import { WorkoutEngine } from '../src/workout/engine.js?v=45';
+import { DIFFICULTIES, DIFFICULTY_KEYS, applyDifficulty, ceilingFor } from '../src/workout/difficulty.js?v=45';
+import { CadenceCoach, MovementWatcher } from '../src/workout/coach.js?v=45';
+import { WorkoutRecorder } from '../src/workout/recorder.js?v=45';
+import { saveWorkout } from '../src/workout/history.js?v=45';
+import { CoachAudio } from '../src/ui/coach-audio.js?v=45';
+import { CoachTalk, isHard } from '../src/workout/talk.js?v=45';
+import { Voice } from '../src/ui/voice.js?v=45';
+import { describeError } from '../src/errors.js?v=45';
+import { segClipId } from '../tools/voice-script.mjs?v=45';
+import { GameRules, GAME_NAME, biomeFor } from './rules.js?v=45';
+import { createCanyonJet } from './themes/canyon-jet.js?v=45';
+import { createCanyon3D } from './themes/canyon-3d.js?v=45';
+import { missionPlan, takeoffLevel, TAKEOFF_BOOST_S, RIDGE_BOOST } from './plan.js?v=45';
+import { renderMissionMap, planSummary } from './map.js?v=45';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const levelClip = (l) => `level-${Math.max(1, Math.min(16, Math.round(l)))}`;
-const show = (id) => ['title', 'missions', 'play', 'debrief'].forEach((x) => { $(x).hidden = x !== id; });
+const show = (id) => ['title', 'missions', 'briefing', 'play', 'debrief'].forEach((x) => { $(x).hidden = x !== id; });
 const log = (m) => { const l = $('g-log'); l.textContent = `${new Date().toLocaleTimeString()} ${m}\n${l.textContent}`.slice(0, 4000); };
 // Shared preferences with Elliptical Circuits (same storage keys).
 const pref = (k, d) => { try { const v = localStorage.getItem(`pref-${k}`); return v == null ? d : JSON.parse(v); } catch { return d; } };
@@ -103,15 +106,23 @@ $('g-ble').onclick = async () => {
 $('g-sim').onclick = () => { unlockAudio(); useMachine(new SimulatedMachine(), false); };
 
 // ---------- Missions ----------
+// Difficulty and time per mission, shared with Elliptical Circuits (same keys).
+const diffFor = (id) => pref(`diff-${id}`, pref('diff', 'intermediate'));
+const timeFactor = (base) => (base.fixedTime ? null : pref(`time-${base.id}`, null));
+
+/** The mission as it will be flown: difficulty + chosen time, with its levels and plan. */
+function buildMission(base, difficulty) {
+  const withDiff = applyDifficulty(base, difficulty);
+  const suggestedS = totalDuration(withDiff);
+  const f = timeFactor(base);
+  const circuit = { ...applyDuration(withDiff, f == null ? null : Math.round((suggestedS * f) / 60) * 60), suggestedS };
+  const range = machine?.range ?? { min: 1, max: 16, step: 1 };
+  const ceiling = ceilingFor(difficulty, range);
+  const levels = circuit.segments.map((sg) => pctToLevel(sg.pct, { ...range, max: ceiling }));
+  return { circuit, ceiling, levels, plan: missionPlan(circuit, levels, range, ceiling), range };
+}
+
 function renderMissions() {
-  const diff = pref('diff', 'intermediate');
-  $('g-diff').replaceChildren(...DIFFICULTY_KEYS.map((k) => {
-    const b = document.createElement('button');
-    b.textContent = DIFFICULTIES[k].label.toUpperCase();
-    b.className = k === diff ? 'on' : '';
-    b.onclick = () => { setPref('diff', k); renderMissions(); };
-    return b;
-  }));
   const view = pref('view', '3d');
   $('g-view').replaceChildren(...[['3d', '3D'], ['2d', 'RETRO 2D']].map(([k, label]) => {
     const b = document.createElement('button');
@@ -122,17 +133,81 @@ function renderMissions() {
   }));
   const hs = highScores();
   $('g-list').replaceChildren(...CIRCUITS.map((base) => {
-    const c = applyDifficulty(base, diff);
+    const diff = diffFor(base.id);
+    const m = buildMission(base, diff);
     const btn = document.createElement('button');
     btn.className = 'mission';
-    btn.innerHTML = '<span class="t"></span><span class="d"></span><span class="hs"></span>';
+    btn.innerHTML = '<span class="t"></span><svg class="mmap"></svg><span class="d"></span><span class="hs"></span>';
     btn.querySelector('.t').textContent = base.name.toUpperCase();
-    btn.querySelector('.d').textContent = `${fmt(totalDuration(c))} · ${base.description}`;
+    renderMissionMap(btn.querySelector('svg'), m.plan, { maxLevel: m.range.max, compact: true });
+    const sum = planSummary(m.plan);
+    btn.querySelector('.d').textContent = `${fmt(m.plan.total)} · ${DIFFICULTIES[diff].label.toUpperCase()} · ${sum.ridges} RIDGES · ${sum.stations} STATIONS`;
     const best = hs[`${base.id}/${diff}`];
     btn.querySelector('.hs').textContent = best ? `HI-SCORE ${best.toLocaleString()}` : 'NO SCORE YET';
-    btn.onclick = () => startMission(base, diff);
+    btn.onclick = () => openBriefing(base);
     return btn;
   }));
+}
+
+// ---------- Briefing: map, difficulty, time, launch ----------
+function openBriefing(base) {
+  const diff = diffFor(base.id);
+  const m = buildMission(base, diff);
+  $('b-title').textContent = base.name.toUpperCase();
+  $('b-desc').textContent = base.description;
+  renderMissionMap($('b-map'), m.plan, { maxLevel: m.range.max });
+  const sum = planSummary(m.plan);
+  $('b-stats').innerHTML = '';
+  for (const [k, v] of [['TIME', fmt(m.plan.total)], ['LEVELS', sum.levels], ['RIDGES', sum.ridges], ['ENEMY ZONES', sum.enemyZones], ['STATIONS', sum.stations], ['GORGES', sum.gorges]]) {
+    const d = document.createElement('div'); d.innerHTML = '<b></b><span></span>';
+    d.querySelector('b').textContent = v; d.querySelector('span').textContent = k; $('b-stats').append(d);
+  }
+  $('b-diff').replaceChildren(...DIFFICULTY_KEYS.map((k) => {
+    const b = document.createElement('button');
+    b.textContent = `${DIFFICULTIES[k].label.toUpperCase()} · MAX ${ceilingFor(k, m.range)}`;
+    b.className = k === diff ? 'on' : '';
+    b.onclick = () => { setPref(`diff-${base.id}`, k); setPref('diff', k); openBriefing(base); };
+    return b;
+  }));
+  // total time (not for fixed protocols)
+  const tb = $('b-time');
+  if (base.fixedTime) {
+    tb.innerHTML = `<span class="tval">${fmt(m.plan.total)}</span><span class="small dim">FIXED PROTOCOL</span>`;
+  } else {
+    const { min, max } = durationLimits(m.circuit.suggestedS);
+    const minutes = Math.round(m.plan.total / 60);
+    const custom = timeFactor(base) != null;
+    tb.innerHTML = '<button class="pbtn tbtn">−</button><span class="tval"></span><button class="pbtn tbtn">+</button><button class="pbtn tbtn reset">RESET</button>';
+    tb.querySelector('.tval').textContent = custom ? `${fmt(m.plan.total)} (SUGGESTED ${fmt(m.circuit.suggestedS)})` : `${fmt(m.plan.total)} SUGGESTED`;
+    const set = (mins) => { setPref(`time-${base.id}`, Math.abs(mins * 60 - m.circuit.suggestedS) < 30 ? null : (mins * 60) / m.circuit.suggestedS); openBriefing(base); };
+    const [minus, plus, reset] = tb.querySelectorAll('button');
+    minus.disabled = minutes <= min; plus.disabled = minutes >= max; reset.hidden = !custom;
+    minus.onclick = () => set(Math.max(min, minutes - 1));
+    plus.onclick = () => set(Math.min(max, minutes + 1));
+    reset.onclick = () => { setPref(`time-${base.id}`, null); openBriefing(base); };
+  }
+  $('b-launch').onclick = () => startMission(base, diff);
+  show('briefing');
+  window.scrollTo(0, 0);
+}
+$('b-back').onclick = () => { renderMissions(); show('missions'); };
+
+/** Workout engine with the game's resistance boosts (take-off effort, ridge climbs). */
+class GameEngine extends WorkoutEngine {
+  constructor(m) { super(m); this.boost = { min: null, add: 0 }; }
+  levelFor(index) {
+    const base = super.levelFor(index);
+    if (index !== this.index) return base;
+    const r = this.machine.range;
+    let l = base + (this.boost.add ?? 0);
+    if (this.boost.min != null) l = Math.max(l, this.boost.min);
+    return Math.max(r.min, Math.min(r.max, l));
+  }
+  setBoost(b) {
+    if (b.min === this.boost.min && b.add === this.boost.add) return;
+    this.boost = b;
+    if (this.index >= 0) this._apply();
+  }
 }
 
 // ---------- Mission ----------
@@ -160,12 +235,15 @@ function useView(view) {
 function startMission(base, difficulty) {
   unlockAudio();
   useView(pref('view', '3d'));
-  const circuit = applyDifficulty(base, difficulty);
-  const engine = new WorkoutEngine(machine);
+  const mission = buildMission(base, difficulty);
+  const circuit = mission.circuit;
+  const engine = new GameEngine(machine);
   engine.load(circuit);
-  engine.setCeiling(ceilingFor(difficulty, machine.range));
+  engine.setCeiling(mission.ceiling);
+  engine.setBoost({ min: takeoffLevel(machine.range, mission.ceiling), add: 0 });   // take-off effort from the start
   game = {
-    base, circuit, difficulty, engine,
+    base, circuit, difficulty, engine, plan: mission.plan, takeoffAt: null,
+    takeoffLevel: takeoffLevel(machine.range, mission.ceiling),
     rules: new GameRules({ difficulty }),
     coach: new CadenceCoach(),
     watcher: new MovementWatcher({ stopAfterS: 15 }),
@@ -221,6 +299,10 @@ function loop(now) {
       segRemaining, level, prevLevel, range, next, moving: game.moving });
     game.levelUp = false;
     events.forEach(onGameEvent);
+    // Resistance boosts: take-off effort (until 20 s after lift-off), +2 while climbing to a ridge.
+    const takeoffActive = game.takeoffAt == null || engine.elapsed < game.takeoffAt + TAKEOFF_BOOST_S;
+    const ridgeActive = (seg.kind ?? 'work') !== 'recover' && rules.ridges.some((r) => !r.resolved);
+    engine.setBoost({ min: takeoffActive ? game.takeoffLevel : null, add: ridgeActive ? RIDGE_BOOST : 0 });
   }
   const frac = (l) => (l - range.min) / Math.max(1, range.max - range.min);
   const gorge = (sg) => (isHard(sg) ? 0.25 : 0);     // hard segments squeeze into a narrow gorge
@@ -246,6 +328,7 @@ function onGameEvent(e) {
   theme.event(e);
   if (e.type === 'hit' && e.by !== 'splash') { sfx('hit'); banner(e.shields > 0 ? 'SHIELD LOST!' : 'HIT!', 'bad'); navigator.vibrate?.(200); }
   if (e.type === 'combo') sfx('combo');
+  if (e.type === 'takeoff' && e.from === 'deck') game.takeoffAt = game.engine.elapsed;
   if (e.type === 'takeoff') { sfx('takeoff'); banner(e.from === 'deck' ? 'TAKE OFF!' : 'AIRBORNE!', 'good'); }
   if (e.type === 'splash') { sfx('splash'); banner('SPLASH!', 'bad'); navigator.vibrate?.([120, 60, 120]); }
   if (e.type === 'ridge-ahead') { sfx('warn'); banner('RIDGE AHEAD – CLIMB!', 'bad'); }

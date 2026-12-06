@@ -46,7 +46,8 @@ export const CONFIG = {
   ridgeNeed: 0.6,         // altitude needed to clear it
   ridgeDamage: 30,
   ridgeScore: 500,        // × combo
-  ridgeEveryS: 25,        // extra ridges during hard segments
+  ridgeEveryS: 25,        // extra ridges during hard segments…
+  minRidgeSegS: 45,       // …that last at least this long
   // pursuer speed (relative to the required pace) by segment type; the circuit's
   // cadence target already asks more in sprints, so hard ≈ work
   chase: { warmup: 0, work: 1.0, hard: 1.02, recover: 0.8, cooldown: 0 },
@@ -74,6 +75,9 @@ export function altitudeFor(pace, moving) {
   if (pace >= 0.6) return 0.05 + (pace - 0.6) * 2;     // 0.05 → 0.45
   return 0;
 }
+
+/** Sprints, all-outs, max efforts and anything at 70 %+ effort (same rule as the coach's "hard"). */
+export const isHardSeg = (seg) => (seg.kind ?? 'work') === 'work' && (seg.pct >= 70 || /sprint|all-out|max|peak|summit/i.test(seg.label ?? ''));
 
 export function biomeFor(level, range, kind) {
   if (kind === 'recover' || kind === 'cooldown') return 4;
@@ -182,10 +186,16 @@ export class GameRules {
       this.ridgeForSeg = s.segIndex;
       this.ridges.push({ id: ++this.ridgeId, d: Math.max(0.05, nxt.inS / c.ridgeTravelS), need: c.ridgeNeed, atBoundary: true });
       ev.push({ type: 'ridge-ahead' });
-    } else if (kind === 'work' && s.hard && this.time >= this.nextRidgeAt && s.segRemaining > c.ridgeTravelS + 2) {
-      this.nextRidgeAt = this.time + c.ridgeEveryS;
-      this.ridges.push({ id: ++this.ridgeId, d: 1, need: c.ridgeNeed + 0.1 });
-      ev.push({ type: 'ridge-ahead' });
+    } else if (kind === 'work' && s.hard && (s.seg.duration ?? 0) >= c.minRidgeSegS && s.segRemaining > c.ridgeTravelS + 2) {
+      // Fixed schedule inside hard segments (so the mission map can show them):
+      // spawned 2 s, 27 s, 52 s… into the segment, reaching you 8 s later.
+      if (this.hardRidgeSeg !== s.segIndex) { this.hardRidgeSeg = s.segIndex; this.hardRidgeN = 0; }
+      const segElapsed = (s.seg.duration ?? 0) - s.segRemaining;
+      if (segElapsed >= 2 + c.ridgeEveryS * this.hardRidgeN) {
+        this.hardRidgeN++;
+        this.ridges.push({ id: ++this.ridgeId, d: 1, need: c.ridgeNeed + 0.1 });
+        ev.push({ type: 'ridge-ahead' });
+      }
     }
     for (const r of this.ridges) {
       r.d -= dt / c.ridgeTravelS;

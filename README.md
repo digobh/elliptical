@@ -56,6 +56,12 @@ take off again. Rock ridges across the canyon (before climbs and during hard seg
 by flying high enough; hard segments squeeze into narrow gorges. Shadow, spires, arches, two cloud
 layers and birds give a sense of height; an ALT gauge shows the clearance you need.
 
+**Missions:** each mission has a **map** (game/map.js) built from its structure (game/plan.js): terrain
+bands, resistance line, take-off, ridges, enemy zones, fuel stations and gorges. Tap a mission for the
+**briefing**: big map, counts, difficulty (with its max level) and total time (not for fixed
+protocols), shared with the classic app. Take-off runs at level 6 (scaled) until 20 s after lift-off,
+then you glide at the circuit level; +2 while climbing to each ridge (never during a rest).
+
 **Views:** a **3D chase camera** (default, `game/themes/canyon-3d.js`, Three.js r170 vendored in
 `game/vendor/`, MIT) – canyon walls rise and close in with resistance, bridges to fly under at each
 change, enemies and the drone in 3D, field of view widens with speed – or the **Retro 2D** top-down

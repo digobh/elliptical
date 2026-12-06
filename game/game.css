@@ -103,3 +103,22 @@ html, body { margin: 0; background: var(--bg); color: var(--text); font-family: 
 .altmeter span { position: absolute; bottom: -14px; left: -2px; font-size: 6px; color: var(--blue); }
 .flighthint { position: absolute; left: 0; right: 0; bottom: 64px; text-align: center; font-size: 10px; color: var(--yellow); text-shadow: 2px 2px 0 #000; animation: blink 1s steps(2) infinite; pointer-events: none; }
 @keyframes blink { 50% { opacity: .35; } }
+
+/* Mission maps & briefing */
+.mmap { width: 100%; height: 64px; display: block; background: #0d1322; border: 2px solid var(--line); }
+.bmap { width: 100%; height: 190px; display: block; background: #0d1322; border: 3px solid var(--line); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 12px; justify-content: center; font-size: 7px; color: var(--dim); }
+.legend i { display: inline-block; width: 12px; height: 8px; margin-right: 4px; vertical-align: middle; }
+.lg-line { background: #ffd23f; height: 3px !important; }
+.lg-ridge { background: #7a5a3a; border: 1px solid #ffd23f; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.lg-enemy { background: #ff4b4b; }
+.lg-station { background: #3ddc97; border-radius: 50%; width: 9px !important; height: 9px !important; }
+.lg-gorge { background: #111; border: 1px solid #555; }
+.grid3 { grid-template-columns: repeat(3, 1fr); }
+.seg-col { flex-direction: column; width: 100%; max-width: 320px; }
+.seg-col button { padding: 10px; }
+.timectl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.timectl .tval { font-size: 10px; }
+.tbtn { padding: 8px 12px; font-size: 14px; }
+.tbtn.reset { font-size: 8px; color: var(--green); }
+.launch { width: 100%; max-width: 320px; font-size: 14px; padding: 18px; }
