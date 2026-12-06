@@ -190,6 +190,7 @@ export class GameRules {
     for (const r of this.ridges) {
       r.d -= dt / c.ridgeTravelS;
       if (r.resolved || r.d > 0) continue;
+      if (this.flight === 'water') { r.resolved = 'over'; continue; }   // it passes over you
       if (this.altitude >= r.need) {
         r.resolved = 'clear';
         this.ridgesCleared++;
@@ -337,6 +338,7 @@ export class GameRules {
         this.score += c.enemyScore * this.combo;
         ev.push({ type: 'enemy-down', enemy: e, bonus: c.enemyScore * this.combo });
       } else if (e.d <= 0) {
+        if (this.flight === 'water') { e.resolved = 'miss'; ev.push({ type: 'enemy-miss', enemy: e }); continue; }
         if (pace < c.safePace && this.invulnerable === 0 && this.time >= (this.enemyGraceUntil ?? 0)) {
           this.enemyGraceUntil = this.time + 1.5;      // one hit per wave at most
           e.resolved = 'hit';

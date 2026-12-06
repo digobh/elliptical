@@ -198,3 +198,13 @@ test('ridge before a climb: high enough clears it, too low hits it', () => {
   assert.ok(ev2.some((e) => e.type === 'ridge-hit'));
   assert.ok(low.armor < 100 || low.shields < 3);
 });
+
+test('in the water nothing else hits you: only the splash costs a shield', () => {
+  const g = new GameRules({ rng: rngFrom(5) });
+  fly(g, 10, 1.0);
+  fly(g, 8, 0.3, { moving: false });
+  assert.equal(g.flight, 'water');
+  const before = g.shields;
+  fly(g, 30, 0.3, { moving: false, next: { level: 12, kind: 'work', inS: 6 }, segIndex: 4, hard: true });
+  assert.equal(g.shields, before);
+});
