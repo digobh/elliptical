@@ -3,23 +3,23 @@
 // coach voice, history) read-only; game logic is in rules.js and the look in
 // themes/. Workouts played here are saved to the same history.
 
-import { pickAndConnect } from '../src/ble/connect.js?v=41';
-import { FtmsMachine } from '../src/ble/ftms-device.js?v=41';
-import { SimulatedMachine } from '../src/ble/simulator.js?v=41';
-import { CIRCUITS, totalDuration } from '../src/workout/circuits.js?v=41';
-import { WorkoutEngine } from '../src/workout/engine.js?v=41';
-import { DIFFICULTIES, DIFFICULTY_KEYS, applyDifficulty, ceilingFor } from '../src/workout/difficulty.js?v=41';
-import { CadenceCoach, MovementWatcher } from '../src/workout/coach.js?v=41';
-import { WorkoutRecorder } from '../src/workout/recorder.js?v=41';
-import { saveWorkout } from '../src/workout/history.js?v=41';
-import { CoachAudio } from '../src/ui/coach-audio.js?v=41';
-import { CoachTalk, isHard } from '../src/workout/talk.js?v=41';
-import { Voice } from '../src/ui/voice.js?v=41';
-import { describeError } from '../src/errors.js?v=41';
-import { segClipId } from '../tools/voice-script.mjs?v=41';
-import { GameRules, GAME_NAME, biomeFor } from './rules.js?v=41';
-import { createCanyonJet } from './themes/canyon-jet.js?v=41';
-import { createCanyon3D } from './themes/canyon-3d.js?v=41';
+import { pickAndConnect } from '../src/ble/connect.js?v=42';
+import { FtmsMachine } from '../src/ble/ftms-device.js?v=42';
+import { SimulatedMachine } from '../src/ble/simulator.js?v=42';
+import { CIRCUITS, totalDuration } from '../src/workout/circuits.js?v=42';
+import { WorkoutEngine } from '../src/workout/engine.js?v=42';
+import { DIFFICULTIES, DIFFICULTY_KEYS, applyDifficulty, ceilingFor } from '../src/workout/difficulty.js?v=42';
+import { CadenceCoach, MovementWatcher } from '../src/workout/coach.js?v=42';
+import { WorkoutRecorder } from '../src/workout/recorder.js?v=42';
+import { saveWorkout } from '../src/workout/history.js?v=42';
+import { CoachAudio } from '../src/ui/coach-audio.js?v=42';
+import { CoachTalk, isHard } from '../src/workout/talk.js?v=42';
+import { Voice } from '../src/ui/voice.js?v=42';
+import { describeError } from '../src/errors.js?v=42';
+import { segClipId } from '../tools/voice-script.mjs?v=42';
+import { GameRules, GAME_NAME, biomeFor } from './rules.js?v=42';
+import { createCanyonJet } from './themes/canyon-jet.js?v=42';
+import { createCanyon3D } from './themes/canyon-3d.js?v=42';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -72,6 +72,8 @@ function sfx(kind) {
   if (kind === 'shield') tone(523, 0, 0.1, 'triangle'), tone(784, 0.1, 0.15, 'triangle');
   if (kind === 'warn') tone(1200, 0, 0.06, 'square', 0.05);
   if (kind === 'pop') tone(700, 0, 0.08, 'square', 0.06, 120);
+  if (kind === 'takeoff') tone(180, 0, 1.2, 'sawtooth', 0.06, 700);
+  if (kind === 'splash') { tone(400, 0, 0.6, 'sawtooth', 0.1, 50); tone(120, 0.05, 0.8, 'triangle', 0.1, 40); }
 }
 
 // ---------- Connect ----------
@@ -169,7 +171,7 @@ function startMission(base, difficulty) {
     watcher: new MovementWatcher({ stopAfterS: 15 }),
     talk: new CoachTalk({ chattiness: { quiet: [1e9, 1e9], normal: [120, 180], chatty: [60, 90] }[pref('chatty', 'chatty')] ?? [60, 90] }),
     recorder: new WorkoutRecorder({ circuit: { ...circuit, name: `${GAME_NAME}: ${circuit.name}` }, difficulty, machineKind: machine.kind }),
-    lastLevel: null, levelUp: false, autoPaused: false, pace: null, goal: null, biome: null, warnedWave: false,
+    lastLevel: null, levelUp: false, autoPaused: false, pace: null, goal: null, biome: null, warnedWave: false, moving: false,
   };
   engine.addEventListener('segment', (e) => {
     const { index, segment, level } = e.detail;
@@ -216,12 +218,13 @@ function loop(now) {
   const next = nseg ? { level: engine.levelFor(idx + 1), kind: nseg.kind ?? 'work', inS: segRemaining, hard: isHard(nseg) } : null;
   if (running) {
     const events = rules.step(dt, { pace: game.pace, seg, segIndex: idx, hard: isHard(seg), levelUp: game.levelUp,
-      segRemaining, level, prevLevel, range, next });
+      segRemaining, level, prevLevel, range, next, moving: game.moving });
     game.levelUp = false;
     events.forEach(onGameEvent);
   }
   const frac = (l) => (l - range.min) / Math.max(1, range.max - range.min);
-  const zone = { biome: biomeFor(level, range, seg.kind ?? 'work'), width: frac(level), kind: seg.kind ?? 'work' };
+  const gorge = (sg) => (isHard(sg) ? 0.25 : 0);     // hard segments squeeze into a narrow gorge
+  const zone = { biome: biomeFor(level, range, seg.kind ?? 'work'), width: Math.min(1, frac(level) + gorge(seg)), kind: seg.kind ?? 'work' };
   if (zone.biome !== game.biome && running) {
     if (game.biome != null) banner(theme.biomeName(zone.biome), 'good');
     game.biome = zone.biome;
@@ -230,7 +233,8 @@ function loop(now) {
   theme.frame(dt, {
     speed: running ? Math.max(0.2, game.pace ?? 1) : 0, paused: !running,
     segIndex: idx, zone,
-    next: next ? { biome: biomeFor(next.level, range, next.kind), width: frac(next.level), kind: next.kind, inS: next.inS } : null,
+    next: next ? { biome: biomeFor(next.level, range, next.kind), width: Math.min(1, frac(next.level) + gorge(nseg)), kind: next.kind, inS: next.inS } : null,
+    alt: rules.altitude, flight: rules.flight, ridges: rules.ridges,
     gap: rules.gap, maxGap: rules.c.maxGap, chasing: running && rules.chaserSpeed > 0,
     invulnerable: rules.invulnerable, enemies: rules.enemies, shooting,
   });
@@ -240,8 +244,13 @@ function loop(now) {
 
 function onGameEvent(e) {
   theme.event(e);
-  if (e.type === 'hit') { sfx('hit'); banner(e.shields > 0 ? 'SHIELD LOST!' : 'HIT!', 'bad'); navigator.vibrate?.(200); }
+  if (e.type === 'hit' && e.by !== 'splash') { sfx('hit'); banner(e.shields > 0 ? 'SHIELD LOST!' : 'HIT!', 'bad'); navigator.vibrate?.(200); }
   if (e.type === 'combo') sfx('combo');
+  if (e.type === 'takeoff') { sfx('takeoff'); banner(e.from === 'deck' ? 'TAKE OFF!' : 'AIRBORNE!', 'good'); }
+  if (e.type === 'splash') { sfx('splash'); banner('SPLASH!', 'bad'); navigator.vibrate?.([120, 60, 120]); }
+  if (e.type === 'ridge-ahead') { sfx('warn'); banner('RIDGE AHEAD – CLIMB!', 'bad'); }
+  if (e.type === 'ridge-clear') { sfx('win'); banner(`CLEARED +${e.bonus.toLocaleString()}`, 'good'); }
+  if (e.type === 'ridge-hit') { sfx('hit'); banner('TOO LOW!', 'bad'); }
   if (e.type === 'enemy-wave' && !game.warnedWave) { banner('INCOMING!', 'bad'); sfx('warn'); }
   if (e.type === 'enemy-wave') game.warnedWave = true;
   if (e.type === 'enemy-down') { sfx('pop'); }
@@ -301,6 +310,16 @@ function renderHud(level, seg, segRemaining) {
     meter.className = 'spmeter';
     $('sp-hint').textContent = game.coach.learning && engine.state === 'running' ? 'LEARNING YOUR PACE' : '';
   }
+  $('h-alt').style.height = `${Math.round(rules.altitude * 100)}%`;
+  $('h-alt').style.background = rules.altitude < 0.3 ? 'var(--red)' : rules.altitude < 0.6 ? 'var(--yellow)' : 'var(--blue)';
+  const ridge = rules.ridges.find((r) => !r.resolved);
+  $('h-alt-need').hidden = !ridge;
+  if (ridge) $('h-alt-need').style.bottom = `${Math.round(ridge.need * 100)}%`;
+  const hint = engine.state === 'idle' ? 'PRESS START, THEN PEDAL TO TAKE OFF'
+    : rules.flight === 'deck' ? 'PEDAL TO TAKE OFF'
+    : rules.flight === 'water' ? 'SPLASH! PEDAL TO TAKE OFF AGAIN' : '';
+  $('h-flight').textContent = hint;
+  $('h-flight').hidden = !hint;
   const ch = rules.challenge;
   if (ch) $('h-ch-prog').style.width = `${Math.min(100, (ch.progress / ch.need) * 100)}%`;
   if (!$('g-diag').hidden) {
@@ -329,6 +348,7 @@ function everySecond() {
   }
   if (engine.state !== 'running') return;
   const moving = MovementWatcher.isMoving(lastData);
+  game.moving = moving;
   if (moving && (seg.kind === 'warmup' || engine.elapsed < 60)) coach.learn(lastData.cadence);
   const target = coach.targetFor(seg) ?? (coach.baseline ?? null);
   game.goal = target ?? null;
@@ -379,6 +399,7 @@ function finishMission() {
     ['TIME', fmt(sum.durationS)], ['KCAL', sum.kcal], ['HITS', result.hits], ['BEST COMBO', `×${result.bestCombo}`],
     ['CHALLENGES', `${result.challengesWon}/${result.challengesWon + result.challengesLost}`], ['SHIELDS LEFT', result.shieldsLeft],
     ['ENEMIES DOWN', result.enemiesDown], ['ENEMY HITS', result.enemyHits],
+    ['RIDGES CLEARED', `${result.ridgesCleared}/${result.ridgesCleared + result.ridgeHits}`], ['SPLASHES', result.crashes],
   ];
   $('d-stats').replaceChildren(...stats.map(([k, v]) => { const d = document.createElement('div'); d.innerHTML = '<b></b><span></span>'; d.querySelector('b').textContent = v; d.querySelector('span').textContent = k; return d; }));
   $('d-again').onclick = () => startMission(g.base, g.difficulty);

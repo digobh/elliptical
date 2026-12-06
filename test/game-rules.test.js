@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GameRules, biomeFor } from '../game/rules.js';
+import { GameRules, biomeFor, altitudeFor } from '../game/rules.js';
 
 const rngFrom = (seed = 1) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const seg = (kind, extra = {}) => ({ label: 'x', kind, pct: 50, duration: 600, ...extra });
@@ -148,4 +148,53 @@ test('slowing on a climb for 40 s costs about one shield from enemies, not all o
   const ev = runHill(g, 40, 0.8);
   const enemyShieldLosses = ev.filter((e) => e.type === 'hit' && e.by === 'enemy').length;
   assert.ok(enemyShieldLosses <= 1, `lost ${enemyShieldLosses}`);
+});
+
+function fly(g, secs, pace, extra = {}) {
+  const ev = [];
+  for (let i = 0; i < secs; i++) {
+    ev.push(...g.step(1, { pace, moving: extra.moving ?? true, seg: extra.seg ?? seg('work'), segIndex: extra.segIndex ?? 1,
+      level: extra.level ?? 5, prevLevel: 5, next: extra.next ?? null, hard: !!extra.hard, segRemaining: 300 }));
+  }
+  return ev;
+}
+
+test('take-off from the carrier, cruise on pace, lower when slow', () => {
+  const g = new GameRules({ rng: rngFrom(5) });
+  fly(g, 3, null, { moving: false, seg: seg('warmup'), segIndex: 0 });
+  assert.equal(g.flight, 'deck');
+  const ev = fly(g, 10, 1.0);
+  assert.ok(ev.some((e) => e.type === 'takeoff' && e.from === 'deck'));
+  assert.equal(g.altitude, 1);
+  fly(g, 10, 0.85);
+  assert.ok(Math.abs(g.altitude - altitudeFor(0.85, true)) < 0.01);
+});
+
+test('stopping: the jet sinks, splashes into the river (lose a shield), takes off again with pace', () => {
+  const g = new GameRules({ rng: rngFrom(5) });
+  fly(g, 10, 1.0);
+  const ev = fly(g, 10, 0.3, { moving: false });
+  assert.ok(ev.some((e) => e.type === 'splash'));
+  assert.equal(g.flight, 'water');
+  assert.equal(g.shields, 2);
+  fly(g, 2, 0.7);
+  assert.equal(g.flight, 'water');                     // not fast enough to take off
+  const ev2 = fly(g, 4, 1.0);
+  assert.ok(ev2.some((e) => e.type === 'takeoff' && e.from === 'water'));
+  fly(g, 6, 1.0);
+  assert.ok(g.altitude > 0.9);
+});
+
+test('ridge before a climb: high enough clears it, too low hits it', () => {
+  const next = { level: 9, kind: 'work', inS: 6 };
+  const high = new GameRules({ rng: rngFrom(5) });
+  fly(high, 10, 1.0);
+  const ev = fly(high, 8, 1.0, { next, segIndex: 2 });
+  assert.ok(ev.some((e) => e.type === 'ridge-ahead'));
+  assert.ok(ev.some((e) => e.type === 'ridge-clear'));
+  const low = new GameRules({ rng: rngFrom(5) });
+  fly(low, 10, 1.0);
+  const ev2 = fly(low, 12, 0.75, { next, segIndex: 2 });
+  assert.ok(ev2.some((e) => e.type === 'ridge-hit'));
+  assert.ok(low.armor < 100 || low.shields < 3);
 });

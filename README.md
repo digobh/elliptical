@@ -49,6 +49,13 @@ own enemies; scroll speed follows your pedalling. Recoveries are fuel stations t
 armour; combos build while you're on pace; mini-challenges (Burst, Gorge, Escape, Storm) every 2–3
 minutes. INFO shows the raw machine data (troubleshooting auto-pause).
 
+**Flight:** missions start on an aircraft carrier – start pedalling to take off. Your pace is your
+altitude: on pace you cruise high, slower you sink, much slower you skim the water, and if you stop the
+jet splashes into the river (costs a shield; the drone circles) until you pick the pace back up and
+take off again. Rock ridges across the canyon (before climbs and during hard segments) must be cleared
+by flying high enough; hard segments squeeze into narrow gorges. Shadow, spires, arches, two cloud
+layers and birds give a sense of height; an ALT gauge shows the clearance you need.
+
 **Views:** a **3D chase camera** (default, `game/themes/canyon-3d.js`, Three.js r170 vendored in
 `game/vendor/`, MIT) – canyon walls rise and close in with resistance, bridges to fly under at each
 change, enemies and the drone in 3D, field of view widens with speed – or the **Retro 2D** top-down

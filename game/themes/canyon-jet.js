@@ -237,7 +237,20 @@ export function createCanyonJet(canvas) {
     const targetX = center(jetWorld());
     jetX += (targetX - jetX) * Math.min(1, dt * 4);
     const blink = v.invulnerable > 0 && Math.floor(performance.now() / 120) % 2;
+    if (v.flight === 'deck') {           // the carrier, until you take off
+      ctx.fillStyle = '#6c7480'; ctx.fillRect(Math.round(jetX) - 8, JET_Y - 30, 16, 52);
+      ctx.fillStyle = '#3b4048'; ctx.fillRect(Math.round(jetX) - 6, JET_Y - 28, 12, 48);
+      ctx.fillStyle = '#f2f2f2'; for (let k = -24; k < 18; k += 6) ctx.fillRect(Math.round(jetX), JET_Y + k, 1, 3);
+    }
+    if (v.flight === 'water') {          // splashed down: ripples around the jet
+      const r = 6 + (performance.now() / 120) % 8;
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.beginPath(); ctx.arc(jetX, JET_Y, r, 0, Math.PI * 2); ctx.stroke();
+    }
     if (!blink) {
+      if (v.flight === 'flying' && v.alt != null) {       // shadow offset grows with altitude
+        ctx.fillStyle = 'rgba(0,0,0,0.3)';
+        ctx.fillRect(Math.round(jetX + v.alt * 8) - 4, JET_Y + Math.round(v.alt * 10), 9, 3);
+      }
       sprite(ctx, SP.jet, jetX, JET_Y);
       if (!v.paused) {
         ctx.fillStyle = Math.random() > 0.5 ? '#ff9d2e' : '#f2c14e';

@@ -4,7 +4,7 @@
 // view = { speed, paused, segIndex, zone {biome,width,kind}, next {biome,width,kind,inS}|null,
 //          gap, maxGap, chasing, invulnerable, enemies, shooting }
 
-import * as THREE from '../vendor/three.module.min.js?v=41';
+import * as THREE from '../vendor/three.module.min.js?v=42';
 
 const BIOMES = [
   { name: 'MEADOWS', sky: 0x8fc8ff, fog: 0xa9d6ff, ground: [0x3c9a3f, 0x2f7d32], wall: [0x5e8f3e, 0x7a6a4a], water: 0x2b62c9, prop: 'tree' },
@@ -19,7 +19,10 @@ const CHUNK = 40;          // world units per terrain chunk (along -z)
 const AHEAD = 360;         // how far ahead terrain is built
 const COLS = 48, SPAN = 240; // terrain width (x) and columns
 const ROWS = 10;
-const JET_Y = 7;
+const JET_Y = 7;            // (drone/enemy reference height)
+const ALT_LOW = 0.9, ALT_HIGH = 26;   // jet height at altitude 0 (on the water) and 1 (cruising)
+const DECK_Y = 5.2;                   // carrier flight deck
+const altY = (a) => ALT_LOW + (ALT_HIGH - ALT_LOW) * Math.max(0, Math.min(1, a));
 
 const path = (z) => Math.sin(z * 0.006) * 38 + Math.sin(z * 0.017 + 1.3) * 14;
 const hash = (n) => { const x = Math.sin(n * 127.1 + 3.7) * 43758.5453; return x - Math.floor(x); };
@@ -115,9 +118,32 @@ export function createCanyon3D(canvas) {
       prop.position.set(x, 0.5 + smooth(s.half, s.half + 22, Math.abs(x - path(wz))) * s.wall * 0.6, wz);
       g.add(prop);
     }
+    // tall rock spires along the banks – something to measure your height against
+    for (let p = 0; p < 2; p++) {
+      const wz = z0 - hash(i * 17 + p * 5) * CHUNK;
+      const sh = shapeAt(wz);
+      const side = hash(i * 3 + p) > 0.5 ? 1 : -1;
+      const h = 22 + hash(i * 29 + p) * 30;
+      const spire = new THREE.Mesh(spireGeo, spireMats[sh.biome]);
+      spire.scale.set(1 + hash(i + p) * 0.8, h / 10, 1 + hash(i * 2 + p) * 0.8);
+      spire.position.set(path(wz) + side * (sh.half + 3 + hash(i * 11 + p) * 6), h / 2 - 1, wz);
+      g.add(spire);
+    }
+    // the occasional natural rock arch high over the river
+    if (hash(i * 41) > 0.82 && i > 3) {
+      const wz = z0 - CHUNK / 2, sh = shapeAt(wz), cx = path(wz);
+      for (const side of [-1, 1]) {
+        const leg = new THREE.Mesh(propGeo.box, spireMats[sh.biome]);
+        leg.scale.set(3, 6.5, 3); leg.position.set(cx + side * (sh.half + 4), 19, wz); g.add(leg);
+      }
+      const top = new THREE.Mesh(new THREE.BoxGeometry(sh.half * 2 + 14, 5, 5), spireMats[sh.biome]);
+      top.position.set(cx, 38, wz); g.add(top);
+    }
     scene.add(g);
     chunks.set(i, g);
   }
+  const spireGeo = new THREE.CylinderGeometry(1.6, 3.2, 10, 6);
+  const spireMats = BIOMES.map((b) => new THREE.MeshLambertMaterial({ color: b.wall[1], flatShading: true }));
 
   const propGeo = {
     cone: new THREE.ConeGeometry(2, 6, 6), trunk: new THREE.CylinderGeometry(0.4, 0.5, 2, 5),
@@ -183,6 +209,75 @@ export function createCanyon3D(canvas) {
   const enemyMeshes = new Map();
   const enemyPos = new Map();
 
+  // ---------- the aircraft carrier you take off from ----------
+  const carrier = new THREE.Group();
+  const grey = new THREE.MeshLambertMaterial({ color: 0x6c7480, flatShading: true });
+  const deckMat = new THREE.MeshLambertMaterial({ color: 0x3b4048 });
+  const lineMat = new THREE.MeshBasicMaterial({ color: 0xf2f2f2 });
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(14, 5, 64), grey); hull.position.y = 2; carrier.add(hull);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(16, 0.6, 66), deckMat); deck.position.y = DECK_Y - 0.3; carrier.add(deck);
+  for (let k = -28; k <= 28; k += 6) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 3), lineMat); l.position.set(0, DECK_Y + 0.02, k); carrier.add(l); }
+  const island = new THREE.Mesh(new THREE.BoxGeometry(3, 7, 9), grey); island.position.set(6, DECK_Y + 3.5, 6); carrier.add(island);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 5, 5), grey); mast.position.set(6, DECK_Y + 9.5, 6); carrier.add(mast);
+  const bowWave = new THREE.Mesh(new THREE.ConeGeometry(7, 6, 4), new THREE.MeshLambertMaterial({ color: 0xe8f4ff })); bowWave.rotation.x = -Math.PI / 2; bowWave.scale.set(1, 1, 0.15); bowWave.position.set(0, 0.2, -34); carrier.add(bowWave);
+  carrier.position.set(path(-10), 0, -10);
+  scene.add(carrier);
+
+  // ---------- the jet's shadow (shrinks and fades as you climb) ----------
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(3.2, 16), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2;
+  scene.add(shadow);
+
+  // ---------- clouds at two layers and flocks of birds ----------
+  const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, flatShading: true });
+  const cloudGeo = new THREE.IcosahedronGeometry(4, 0);
+  const clouds = Array.from({ length: 14 }, (_, k) => {
+    const g = new THREE.Group();
+    for (let j = 0; j < 4; j++) { const m = new THREE.Mesh(cloudGeo, cloudMat); m.position.set(j * 4 - 6, Math.random() * 2, Math.random() * 4); m.scale.set(1.4, 0.6, 1); g.add(m); }
+    g.userData = { low: k % 3 === 0 };
+    scene.add(g);
+    return g;
+  });
+  const placeCloud = (g, z) => {
+    const y = g.userData.low ? 14 + Math.random() * 10 : 34 + Math.random() * 12;
+    g.position.set(path(z) + (Math.random() - 0.5) * 120, y, z);
+  };
+  clouds.forEach((g) => placeCloud(g, -Math.random() * AHEAD));
+  const birdMat = new THREE.MeshBasicMaterial({ color: 0x222222 });
+  const birdGeo = new THREE.BoxGeometry(1.4, 0.15, 0.4);
+  const flocks = Array.from({ length: 3 }, () => {
+    const g = new THREE.Group();
+    for (let j = 0; j < 7; j++) {
+      const b = new THREE.Group();
+      const l = new THREE.Mesh(birdGeo, birdMat); l.position.x = -0.6; l.rotation.z = 0.4; b.add(l);
+      const r = new THREE.Mesh(birdGeo, birdMat); r.position.x = 0.6; r.rotation.z = -0.4; b.add(r);
+      b.position.set((j % 4) * 2.2 - 3, Math.random(), Math.floor(j / 4) * 2 + Math.abs(j - 3) * 1.2);
+      g.add(b);
+    }
+    scene.add(g);
+    return g;
+  });
+  const placeFlock = (g, z) => g.position.set(path(z) + (Math.random() - 0.5) * 60, 10 + Math.random() * 14, z);
+  flocks.forEach((g) => placeFlock(g, -100 - Math.random() * AHEAD));
+
+  // ---------- rock ridges across the canyon (clear them by flying high enough) ----------
+  const ridgeMat = new THREE.MeshLambertMaterial({ color: 0x6b5a4a, flatShading: true });
+  const ridgeTopMat = new THREE.MeshBasicMaterial({ color: 0xffd23f });
+  const ridgeMeshes = new Map();
+  function ridgeMesh(r) {
+    const g = new THREE.Group();
+    const h = altY(r.need) - 1.5;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(140, h, 5, 14, 3, 1), ridgeMat);
+    const p = wall.geometry.attributes.position;
+    for (let k = 0; k < p.count; k++) if (p.getY(k) > 0) p.setY(k, p.getY(k) + (hash(k * 3.1) - 0.5) * 3);
+    wall.geometry.computeVertexNormals();
+    wall.position.y = h / 2;
+    g.add(wall);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(140, 0.3, 0.3), ridgeTopMat); top.position.y = h + 1.2; g.add(top);
+    scene.add(g);
+    return g;
+  }
+
   // ---------- effects ----------
   const sparks = [];
   const sparkGeo = new THREE.BoxGeometry(0.5, 0.5, 0.5);
@@ -220,7 +315,8 @@ export function createCanyon3D(canvas) {
   const flashDom = (rgba) => { overlay.style.background = rgba; overlay.style.transition = 'none'; overlay.style.opacity = '1'; requestAnimationFrame(() => { overlay.style.transition = 'opacity .5s'; overlay.style.opacity = '0'; }); };
 
   // ---------- state ----------
-  let jetZ = 0, speedU = 0, shake = 0, bank = 0, fov = 62, droneZ = 60;
+  let jetZ = 12, speedU = 0, shake = 0, bank = 0, fov = 62, droneZ = 60;
+  let jetY = DECK_Y + 0.8, camY = DECK_Y + 9;
   const skyCol = new THREE.Color(BIOMES[0].sky), fogCol = new THREE.Color(BIOMES[0].fog);
 
   function resize() {
@@ -240,13 +336,17 @@ export function createCanyon3D(canvas) {
       if (p) { burst(p, ENEMY_COLORS[e.enemy.biome] ?? 0xffd23f, 22, 24); tracer(jet.position.clone().add(new THREE.Vector3(-1.2, 0, -2)), p); tracer(jet.position.clone().add(new THREE.Vector3(1.2, 0, -2)), p); }
     }
     if (e.type === 'shield-up') flashDom('rgba(120,255,170,0.3)');
+    if (e.type === 'splash') { shake = 0.8; flashDom('rgba(140,200,255,0.55)'); burst(jet.position, 0xe8f4ff, 40, 26); burst(jet.position, 0x5f9fd8, 20, 16); }
+    if (e.type === 'takeoff' && e.from === 'water') burst(jet.position, 0xe8f4ff, 26, 18);
+    if (e.type === 'ridge-hit') { shake = 0.6; flashDom('rgba(255,140,60,0.45)'); burst(jet.position, 0x8a6a4a, 30, 20); }
+    if (e.type === 'ridge-clear') burst(jet.position.clone().add(new THREE.Vector3(0, -4, 0)), 0xffd23f, 12, 10);
     if (e.type === 'challenge-win') { flashDom('rgba(255,230,90,0.35)'); burst(jet.position.clone().add(new THREE.Vector3(0, 6, -30)), 0xffd23f, 40, 30); }
   }
 
   function frame(dt, v) {
     resize();
     // Forward speed follows your pedalling.
-    const targetU = v.paused ? 0 : 18 + 34 * Math.max(0, v.speed);
+    const targetU = v.paused || v.flight === 'deck' ? 0 : v.flight === 'water' ? 3 : 18 + 34 * Math.max(0, v.speed);
     speedU += (targetU - speedU) * Math.min(1, dt * 2);
     jetZ -= speedU * dt;
 
@@ -281,14 +381,52 @@ export function createCanyon3D(canvas) {
     bank += (targetBank - bank) * Math.min(1, dt * 3);
     const blink = v.invulnerable > 0 && Math.floor(performance.now() / 120) % 2;
     jet.visible = !blink;
-    jet.position.set(x, JET_Y + Math.sin(performance.now() / 400) * 0.3, jetZ);
-    jet.rotation.set(0, Math.atan2(x - xAhead, 12), bank);
+    // Altitude: your pace is your height. On the carrier deck before take-off,
+    // floating on the river after a splash.
+    const onDeck = jetZ > carrier.position.z - 33 && jetZ < carrier.position.z + 33 && Math.abs(x - carrier.position.x) < 9;
+    let wantY = v.flight === 'water' ? 0.35 : altY(v.alt ?? 0);
+    if (v.flight === 'deck' || (onDeck && wantY < DECK_Y + 0.8)) wantY = DECK_Y + 0.8;
+    jetY += (wantY - jetY) * Math.min(1, dt * (v.flight === 'water' ? 6 : 2.5));
+    const bob = v.flight === 'water' ? Math.sin(performance.now() / 350) * 0.25 : v.flight === 'deck' ? 0 : Math.sin(performance.now() / 400) * 0.3;
+    jet.position.set(x, jetY + bob, jetZ);
+    const climb = Math.max(-0.35, Math.min(0.35, (wantY - jetY) * 0.08));
+    jet.rotation.set(v.flight === 'water' ? 0.12 : climb, Math.atan2(x - xAhead, 12), v.flight === 'water' ? 0.35 + Math.sin(performance.now() / 600) * 0.08 : bank);
+    flame.visible = v.flight !== 'water';
+    // shadow on the water/ground under the jet
+    const aboveGround = Math.max(0, jetY - 0.2);
+    shadow.position.set(x + aboveGround * 0.25, 0.12, jetZ + aboveGround * 0.15);
+    shadow.scale.setScalar(Math.max(0.35, 1 - aboveGround / 45));
+    shadow.material.opacity = v.flight === 'water' ? 0 : Math.max(0.08, 0.5 - aboveGround / 60);
+    if (carrier.position.z > jetZ + 200) carrier.visible = false;
+
+    // clouds and birds recycle ahead of you
+    for (const c of clouds) { if (c.position.z > jetZ + 40) placeCloud(c, jetZ - AHEAD + Math.random() * 60); }
+    for (const f of flocks) {
+      f.position.x += Math.sin(performance.now() / 2000 + f.id) * dt * 4;
+      f.children.forEach((b, k) => { b.rotation.z = Math.sin(performance.now() / 120 + k) * 0.3; });
+      if (f.position.z > jetZ + 40) placeFlock(f, jetZ - AHEAD + Math.random() * 80);
+    }
+
+    // ridges: walls across the canyon timed to reach you when the rules check your height
+    const seenR = new Set();
+    for (const r of v.ridges ?? []) {
+      seenR.add(r.id);
+      let g = ridgeMeshes.get(r.id);
+      if (!g) { g = ridgeMesh(r); g.userData.z = jetZ - Math.max(0, r.d) * 8 * Math.max(speedU, 10); ridgeMeshes.set(r.id, g); }
+      if (!r.resolved) {
+        const want = jetZ - Math.max(0, r.d) * 8 * Math.max(speedU, 10);
+        g.userData.z += (want - g.userData.z) * Math.min(1, dt * 1.2);
+      }
+      g.position.set(path(g.userData.z), 0, g.userData.z);
+      g.rotation.y = Math.atan2(path(g.userData.z) - path(g.userData.z - 5), 5);
+    }
+    for (const [id, g] of ridgeMeshes) if (!seenR.has(id) && g.userData.z > jetZ + 30) { scene.remove(g); ridgeMeshes.delete(id); }
     flame.scale.set(1, 0.6 + v.speed * 0.8 + Math.random() * 0.3, 1);
 
     // Drone behind you: closer gap = closer to the jet (and into view).
     const wantZ = v.chasing ? jetZ + 7 + (v.gap / v.maxGap) * 55 : jetZ + 120;
     droneZ += (wantZ - droneZ) * Math.min(1, dt * 2.5);
-    drone.position.set(path(droneZ) + Math.sin(performance.now() / 500) * 2, JET_Y + 1.5 + Math.sin(performance.now() / 300) * 0.5, droneZ);
+    drone.position.set(path(droneZ) + Math.sin(performance.now() / 500) * 2, Math.max(4, jetY) + 1.5 + Math.sin(performance.now() / 300) * 0.5, droneZ);
     drone.rotation.y += dt * 2;
     eye.material.color.setHex(v.gap < v.maxGap * 0.3 && Math.floor(performance.now() / 200) % 2 ? 0xffffff : 0xffe066);
 
@@ -304,7 +442,7 @@ export function createCanyon3D(canvas) {
       const half = shapeAt(ez).half;
       let ex = path(ez) + e.lane * half * 0.6;
       if (e.resolved === 'miss') ex += Math.sign(e.lane || 1) * (0.35 - e.d) * 60;
-      m.position.set(ex, JET_Y + 1 + Math.sin(performance.now() / 250 + e.id) * 1.2, ez);
+      m.position.set(ex, Math.max(3, jetY) + 1 + Math.sin(performance.now() / 250 + e.id) * 1.2, ez);
       m.rotation.y += dt * 4; m.rotation.x += dt * 2;
       enemyPos.set(e.id, m.position.clone());
     }
@@ -336,9 +474,10 @@ export function createCanyon3D(canvas) {
 
     // Chase camera: behind and above, leaning with the jet; wider FOV when fast.
     const camZ = jetZ + 22, camX = path(camZ) * 0.6 + x * 0.4;
-    camera.position.set(camX, JET_Y + 9 + Math.sin(performance.now() / 900) * 0.3, camZ);
+    camY += (jetY + 8 - camY) * Math.min(1, dt * 2);
+    camera.position.set(camX, camY + Math.sin(performance.now() / 900) * 0.3, camZ);
     if (shake > 0) { shake -= dt; camera.position.x += (Math.random() - 0.5) * 2; camera.position.y += (Math.random() - 0.5) * 2; }
-    camera.lookAt(path(jetZ - 30), JET_Y + 1, jetZ - 30);
+    camera.lookAt(path(jetZ - 30), jetY * 0.75 + 1, jetZ - 30);
     camera.rotation.z += bank * 0.25;
     const wantFov = 60 + Math.min(22, fast * 26);
     fov += (wantFov - fov) * Math.min(1, dt * 2);

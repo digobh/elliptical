@@ -7,7 +7,7 @@
   <title>Quiver Raid</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="game.css?v=41">
+  <link rel="stylesheet" href="game.css?v=42">
 </head>
 <body>
   <!-- Title + connect -->
@@ -55,6 +55,8 @@
         <div class="mid"><div class="lbl">LEVEL</div><div id="h-level" class="big">–</div></div>
       </div>
       <div class="gapmeter" aria-label="Distance to the drone"><i id="h-gap"></i><span>DRONE</span></div>
+      <div class="altmeter" aria-label="Altitude"><i id="h-alt"></i><b id="h-alt-need" hidden></b><span>ALT</span></div>
+      <div id="h-flight" class="flighthint" hidden></div>
     </div>
     <div id="sp-meter" class="spmeter" aria-label="Speed versus goal">
       <div class="sp-nums"><span><b id="sp-now">–</b><small>SPEED</small></span><span id="sp-hint" class="sp-hint"></span><span><b id="sp-goal">–</b><small>GOAL</small></span></div>
@@ -87,6 +89,6 @@
   </section>
 
   <div id="g-log" class="log" hidden></div>
-  <script type="module" src="main.js?v=41"></script>
+  <script type="module" src="main.js?v=42"></script>
 </body>
 </html>

@@ -36,6 +36,17 @@ export const CONFIG = {
   safePace: 0.9,          // between safe and shoot: it veers off; below safe: it hits you
   enemyDamage: 15,        // armour lost per enemy hit (armour 0 → a shield is lost)
   enemyScore: 250,        // × combo
+  // altitude (0 = water, 1 = cruising height): your pace is your height
+  climbRate: 0.22,        // altitude per second going up
+  sinkRate: 0.18,         // altitude per second going down
+  takeoffPace: 0.9,       // pace needed to take off again after a splash
+  crashCooldownS: 3,
+  // ridges across the canyon: clear them by being high enough
+  ridgeTravelS: 8,        // a ridge appears this long before it reaches you
+  ridgeNeed: 0.6,         // altitude needed to clear it
+  ridgeDamage: 30,
+  ridgeScore: 500,        // × combo
+  ridgeEveryS: 25,        // extra ridges during hard segments
   // pursuer speed (relative to the required pace) by segment type; the circuit's
   // cadence target already asks more in sprints, so hard ≈ work
   chase: { warmup: 0, work: 1.0, hard: 1.02, recover: 0.8, cooldown: 0 },
@@ -53,6 +64,17 @@ export const CHALLENGES = {
  * Terrain band for a resistance level: 0 meadows · 1 desert · 2 snow · 3 volcano;
  * recovery segments are the lagoon (4). Each band has its own enemies in the theme.
  */
+/** Target altitude for a pace: on pace = cruising height, slower = lower, much slower = the water. */
+export function altitudeFor(pace, moving) {
+  if (!moving) return 0;
+  if (pace == null) return 0.85;            // still learning your pace (warm-up): cruise
+  if (pace >= 0.95) return 1;
+  if (pace >= 0.9) return 0.85;
+  if (pace >= 0.8) return 0.45 + (pace - 0.8) * 4;     // 0.45 → 0.85
+  if (pace >= 0.6) return 0.05 + (pace - 0.6) * 2;     // 0.05 → 0.45
+  return 0;
+}
+
 export function biomeFor(level, range, kind) {
   if (kind === 'recover' || kind === 'cooldown') return 4;
   const f = (level - range.min) / Math.max(1, range.max - range.min);
@@ -91,6 +113,97 @@ export class GameRules {
     this.enemyId = 0;
     this.enemiesDown = 0;
     this.enemyHits = 0;
+    this.altitude = 0;
+    this.flight = 'deck';     // 'deck' → 'flying' ↔ 'water'
+    this.crashes = 0;
+    this.lastCrashAt = -Infinity;
+    this.ridges = [];
+    this.ridgeId = 0;
+    this.ridgesCleared = 0;
+    this.ridgeHits = 0;
+    this.ridgeForSeg = -1;
+    this.nextRidgeAt = 0;
+  }
+
+  /** Armour damage; empty armour costs a shield. */
+  _damage(amount, by, ev) {
+    this.armor -= amount;
+    if (this.armor > 0) return;
+    this.armor = 100;
+    this.hits++;
+    this.recentHits.push(this.time);
+    if (this.shields > 0) this.shields--;
+    this.combo = 1;
+    this.invulnerable = this.c.invulnerableS;
+    ev.push({ type: 'hit', shields: this.shields, by });
+  }
+
+  /** Altitude, take-off from the carrier, splashes and take-offs from the water. */
+  _flight(dt, s, ev) {
+    const c = this.c;
+    const moving = s.moving ?? true;
+    if (this.flight === 'deck') {
+      if (moving) { this.flight = 'flying'; ev.push({ type: 'takeoff', from: 'deck' }); }
+      return;
+    }
+    if (this.flight === 'water') {
+      if (moving && (s.pace == null || s.pace >= c.takeoffPace) && this.time - this.lastCrashAt >= c.crashCooldownS) {
+        this.flight = 'flying';
+        ev.push({ type: 'takeoff', from: 'water' });
+      }
+      return;
+    }
+    const target = altitudeFor(s.pace, moving);
+    const rate = target > this.altitude ? c.climbRate : c.sinkRate;
+    this.altitude += Math.max(-rate * dt, Math.min(rate * dt, target - this.altitude));
+    if (this.altitude <= 0.01 && target === 0) {
+      this.altitude = 0;
+      this.flight = 'water';
+      this.crashes++;
+      this.lastCrashAt = this.time;
+      this.combo = 1;
+      ev.push({ type: 'splash' });
+      if (this.invulnerable === 0) {
+        this.hits++;
+        this.recentHits.push(this.time);
+        if (this.shields > 0) this.shields--;
+        this.invulnerable = c.invulnerableS;
+        ev.push({ type: 'hit', shields: this.shields, by: 'splash' });
+      }
+    }
+  }
+
+  /** Rock ridges across the canyon: before a climb, and now and then during hard segments. */
+  _ridges(dt, s, kind, ev) {
+    const c = this.c;
+    const nxt = s.next;
+    const climbAhead = nxt && nxt.level > (s.level ?? 0) && (nxt.kind ?? 'work') === 'work';
+    if (climbAhead && nxt.inS <= c.ridgeTravelS && this.ridgeForSeg !== s.segIndex) {
+      this.ridgeForSeg = s.segIndex;
+      this.ridges.push({ id: ++this.ridgeId, d: Math.max(0.05, nxt.inS / c.ridgeTravelS), need: c.ridgeNeed, atBoundary: true });
+      ev.push({ type: 'ridge-ahead' });
+    } else if (kind === 'work' && s.hard && this.time >= this.nextRidgeAt && s.segRemaining > c.ridgeTravelS + 2) {
+      this.nextRidgeAt = this.time + c.ridgeEveryS;
+      this.ridges.push({ id: ++this.ridgeId, d: 1, need: c.ridgeNeed + 0.1 });
+      ev.push({ type: 'ridge-ahead' });
+    }
+    for (const r of this.ridges) {
+      r.d -= dt / c.ridgeTravelS;
+      if (r.resolved || r.d > 0) continue;
+      if (this.altitude >= r.need) {
+        r.resolved = 'clear';
+        this.ridgesCleared++;
+        const bonus = c.ridgeScore * this.combo;
+        this.score += bonus;
+        ev.push({ type: 'ridge-clear', ridge: r, bonus });
+      } else {
+        r.resolved = 'hit';
+        this.ridgeHits++;
+        ev.push({ type: 'ridge-hit', ridge: r });
+        if (this.invulnerable === 0) this._damage(c.ridgeDamage, 'ridge', ev);
+      }
+    }
+    this.ridges = this.ridges.filter((r) => r.d > -0.2);
   }
 
   _nextGap(t) { const [a, b] = this.c.challengeGapS; return t + a + this.rng() * (b - a); }
@@ -142,6 +255,9 @@ export class GameRules {
       ev.push({ type: 'shield-up', reason: 'station' });
     }
 
+    this._flight(dt, s, ev);
+    if (this.flight !== 'deck') this._ridges(dt, s, kind, ev);
+
     // Speeds and the gap (a small dead band: roughly on pace holds the gap)
     const fuelF = this.fuel <= 0 ? c.emptyFuelPenalty : 1;
     const effPace = Math.abs(pace - 1) <= c.deadBand ? 1 : pace;
@@ -149,6 +265,7 @@ export class GameRules {
     this.playerSpeed = c.baseSpeed * pace * fuelF;
     this.chaserSpeed = c.baseSpeed * chase;
     if (chase === 0) this.gap = Math.min(c.maxGap, this.gap + 9 * dt); // nobody chasing: drift away
+    else if (this.flight === 'water') { /* splashed down: the drone circles until you take off */ }
     else this.gap = Math.max(0, Math.min(c.maxGap, this.gap + (effPace * fuelF - chase) * c.gapRate * dt));
     this.distance += (this.playerSpeed * dt) / 10;
 
@@ -224,17 +341,8 @@ export class GameRules {
           this.enemyGraceUntil = this.time + 1.5;      // one hit per wave at most
           e.resolved = 'hit';
           this.enemyHits++;
-          this.armor -= c.enemyDamage;
-          ev.push({ type: 'enemy-hit', enemy: e, armor: Math.max(0, this.armor) });
-          if (this.armor <= 0) {
-            this.armor = 100;
-            this.hits++;
-            this.recentHits.push(this.time);
-            if (this.shields > 0) this.shields--;
-            this.combo = 1;
-            this.invulnerable = c.invulnerableS;
-            ev.push({ type: 'hit', shields: this.shields, by: 'enemy' });
-          }
+          ev.push({ type: 'enemy-hit', enemy: e, armor: Math.max(0, this.armor - c.enemyDamage) });
+          this._damage(c.enemyDamage, 'enemy', ev);
         } else {
           e.resolved = 'miss';
           ev.push({ type: 'enemy-miss', enemy: e });
@@ -286,6 +394,7 @@ export class GameRules {
       challengesWon: this.challengesWon, challengesLost: this.challengesLost,
       shieldsLeft: this.shields, distance: Math.round(this.distance),
       enemiesDown: this.enemiesDown, enemyHits: this.enemyHits,
+      crashes: this.crashes, ridgesCleared: this.ridgesCleared, ridgeHits: this.ridgeHits,
     };
   }
 }
