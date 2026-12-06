@@ -1,0 +1,172 @@
+// Aircraft: hero jet, pursuer drone, Valley Run enemies. Nose points to −z.
+// Each asset: build() → THREE.Group; animate(obj, t, dt, state); states: names the viewer can trigger.
+
+import { THREE, PAL, part, slab, jitter, mat } from './kit.js?v=48';
+
+// ---------------------------------------------------------------- hero jet
+function buildJet() {
+  const g = new THREE.Group();
+  const body = new THREE.Group();
+  g.add(body);
+  // fuselage: hexagonal, slightly tapered, with a red nose
+  body.add(part(new THREE.CylinderGeometry(0.55, 0.65, 3.6, 6), PAL.white, { rot: [Math.PI / 2, 0, 0] }));
+  body.add(part(new THREE.ConeGeometry(0.55, 1.8, 6), PAL.red, { rot: [-Math.PI / 2, 0, 0], pos: [0, 0, -2.7] }));
+  body.add(part(new THREE.CylinderGeometry(0.65, 0.45, 0.9, 6), PAL.metal, { rot: [Math.PI / 2, 0, 0], pos: [0, 0, 2.25] }));
+  // canopy
+  body.add(part(new THREE.SphereGeometry(0.45, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2), PAL.glass, { pos: [0, 0.35, -1.1], scale: [0.9, 0.9, 2.1], opts: { emissive: 0x0b3a55 } }));
+  // swept wings with red tips
+  for (const s of [-1, 1]) {
+    const wing = slab([[0, -0.6], [s * 3.1, 0.7], [s * 3.1, 1.25], [0, 1.4]], 0.14, PAL.white, { rot: [Math.PI / 2, 0, 0], pos: [0, -0.1, 0] });
+    body.add(wing);
+    body.add(part(new THREE.BoxGeometry(0.5, 0.18, 0.7), PAL.red, { pos: [s * 3.05, -0.1, 1.0] }));
+    // side intakes
+    body.add(part(new THREE.BoxGeometry(0.35, 0.5, 1.1), PAL.navy, { pos: [s * 0.68, -0.05, -0.2] }));
+    // tail fins (canted) and stabilisers
+    const fin = slab([[0, 0], [0.9, 0], [1.2, 1.1], [0.75, 1.1]], 0.1, PAL.orange, { rot: [0, Math.PI / 2, 0], pos: [s * 0.35, 0.3, 1.9] });
+    fin.rotation.z = s * -0.28;
+    body.add(fin);
+    body.add(slab([[0, 0], [s * 1.3, 0.5], [s * 1.3, 0.85], [0, 0.9]], 0.1, PAL.white, { rot: [Math.PI / 2, 0, 0], pos: [0, 0, 1.6] }));
+  }
+  // exhaust flame (animated)
+  const flame = part(new THREE.ConeGeometry(0.38, 1.4, 6), PAL.orange, { rot: [Math.PI / 2, 0, 0], pos: [0, 0, 3.3], opts: { emissive: 0xff7a1a } });
+  const core = part(new THREE.ConeGeometry(0.2, 0.9, 6), PAL.yellow, { rot: [Math.PI / 2, 0, 0], pos: [0, 0, 3.05], opts: { emissive: 0xffd23f } });
+  body.add(flame, core);
+  g.userData = { body, flame, core, parts: [...body.children] };
+  return g;
+}
+
+function animateJet(g, t, dt, state) {
+  const { body, flame, core } = g.userData;
+  const boost = state === 'boost';
+  const f = (boost ? 1.8 : 1) * (0.85 + Math.sin(t * 40) * 0.15);
+  flame.scale.set(1, f, 1); core.scale.set(1, f, 1);
+  flame.position.z = 3.05 + 0.5 * f;
+  body.position.y = state === 'explode' ? body.position.y : Math.sin(t * 2) * 0.12;
+  body.rotation.z = state === 'bank' ? Math.sin(t * 1.5) * 0.6 : Math.sin(t * 0.8) * 0.06;
+  body.rotation.x = state === 'climb' ? -0.35 : state === 'dive' ? 0.35 : 0;
+  const hit = state === 'hit' && Math.floor(t * 10) % 2;
+  body.children.forEach((m) => { if (m.material?.emissive && m !== flame && m !== core) m.material = hit ? mat(PAL.red, { emissive: 0x661100 }) : m.userData.orig ?? (m.userData.orig = m.material); });
+  explode(g, t, dt, state);
+}
+
+// Parts fly apart and fall (shared by every aircraft); reset when leaving the state.
+function explode(g, t, dt, state) {
+  const parts = g.userData.body.children;
+  if (state === 'explode') {
+    if (!g.userData.boom) {
+      g.userData.boom = parts.map((p) => ({ p, home: p.position.clone(), rot: p.rotation.clone(), v: new THREE.Vector3((Math.random() - 0.5) * 8, Math.random() * 6 + 2, (Math.random() - 0.5) * 8), w: new THREE.Vector3(Math.random() * 6, Math.random() * 6, Math.random() * 6) }));
+    }
+    for (const b of g.userData.boom) {
+      b.v.y -= 12 * dt;
+      b.p.position.addScaledVector(b.v, dt);
+      b.p.rotation.x += b.w.x * dt; b.p.rotation.y += b.w.y * dt;
+      if (b.p.position.y < -6) { b.p.position.copy(b.home); b.p.rotation.copy(b.rot); b.v.set((Math.random() - 0.5) * 8, Math.random() * 6 + 2, (Math.random() - 0.5) * 8); }
+    }
+  } else if (g.userData.boom) {
+    for (const b of g.userData.boom) { b.p.position.copy(b.home); b.p.rotation.copy(b.rot); }
+    g.userData.boom = null;
+  }
+}
+
+// ---------------------------------------------------------------- pursuer drone
+function buildDrone() {
+  const g = new THREE.Group();
+  const body = new THREE.Group();
+  g.add(body);
+  body.add(part(jitter(new THREE.IcosahedronGeometry(1.1, 0), 0.12, 3), PAL.red));
+  body.add(part(new THREE.CylinderGeometry(1.15, 1.15, 0.35, 8), PAL.black));
+  const eye = part(new THREE.SphereGeometry(0.35, 6, 4), PAL.yellow, { pos: [0, 0, -1.05], opts: { emissive: 0xffaa00 } });
+  body.add(eye);
+  const rotors = [];
+  for (const [x, z] of [[-1.6, -1.2], [1.6, -1.2], [-1.6, 1.2], [1.6, 1.2]]) {
+    body.add(part(new THREE.BoxGeometry(Math.abs(x) * 0.9, 0.15, 0.2), PAL.black, { pos: [x / 2, 0.1, z / 2], rot: [0, Math.atan2(z, x) * -1, 0] }));
+    body.add(part(new THREE.CylinderGeometry(0.22, 0.22, 0.5, 6), PAL.black, { pos: [x, 0.25, z] }));
+    const r = part(new THREE.BoxGeometry(1.5, 0.05, 0.22), PAL.metal, { pos: [x, 0.52, z] });
+    rotors.push(r); body.add(r);
+  }
+  g.userData = { body, rotors, eye };
+  return g;
+}
+function animateDrone(g, t, dt, state) {
+  const { body, rotors, eye } = g.userData;
+  rotors.forEach((r, i) => { r.rotation.y += dt * (i % 2 ? 30 : -30); });
+  body.position.y = Math.sin(t * 3) * 0.2;
+  body.rotation.z = Math.sin(t * 1.3) * 0.08;
+  eye.material = (state === 'alert' && Math.floor(t * 6) % 2) ? mat(PAL.white, { emissive: 0xffffff }) : mat(PAL.yellow, { emissive: 0xffaa00 });
+  explode(g, t, dt, state);
+}
+
+// ---------------------------------------------------------------- Valley enemies
+function buildHornet() {
+  const g = new THREE.Group();
+  const body = new THREE.Group();
+  g.add(body);
+  body.add(part(new THREE.OctahedronGeometry(0.7, 0), PAL.yellow, { scale: [0.8, 0.8, 1.6] }));
+  body.add(part(new THREE.CylinderGeometry(0.62, 0.62, 0.3, 6), PAL.black, { rot: [Math.PI / 2, 0, 0], pos: [0, 0, 0.25] }));
+  body.add(part(new THREE.CylinderGeometry(0.5, 0.5, 0.25, 6), PAL.black, { rot: [Math.PI / 2, 0, 0], pos: [0, 0, 0.75] }));
+  body.add(part(new THREE.ConeGeometry(0.15, 0.6, 5), PAL.black, { rot: [Math.PI / 2, 0, 0], pos: [0, 0, 1.4] }));
+  body.add(part(new THREE.SphereGeometry(0.28, 5, 4), PAL.red, { pos: [0, 0.1, -0.9], opts: { emissive: 0x550000 } }));
+  const wings = [-1, 1].map((s) => {
+    const w = part(new THREE.BoxGeometry(1.4, 0.04, 0.6), PAL.glass, { pos: [s * 0.8, 0.45, 0], opts: { transparent: true, opacity: 0.7 } });
+    body.add(w); return w;
+  });
+  g.userData = { body, wings };
+  return g;
+}
+function animateHornet(g, t, dt, state) {
+  const { body, wings } = g.userData;
+  wings.forEach((w, i) => { w.rotation.z = (i ? -1 : 1) * Math.sin(t * 50) * 0.5; });
+  body.position.y = Math.sin(t * 4) * 0.25;
+  body.position.x = Math.sin(t * 1.7) * 0.3;
+  explode(g, t, dt, state);
+}
+
+function buildInterceptor() {
+  const g = new THREE.Group();
+  const body = new THREE.Group();
+  g.add(body);
+  body.add(part(new THREE.ConeGeometry(0.5, 3, 4), PAL.purple, { rot: [-Math.PI / 2, Math.PI / 4, 0] }));
+  for (const s of [-1, 1]) body.add(slab([[0, -0.4], [s * 1.6, 1.2], [0, 1.4]], 0.1, PAL.navy, { rot: [Math.PI / 2, 0, 0] }));
+  body.add(part(new THREE.SphereGeometry(0.25, 5, 3), PAL.red, { pos: [0, 0.2, -0.6], opts: { emissive: 0x770000 } }));
+  body.add(part(new THREE.ConeGeometry(0.25, 0.8, 5), PAL.orange, { rot: [Math.PI / 2, 0, 0], pos: [0, 0, 1.8], opts: { emissive: 0xff5500 } }));
+  g.userData = { body };
+  return g;
+}
+function animateInterceptor(g, t, dt, state) {
+  g.userData.body.rotation.z = Math.sin(t * 2.2) * 0.5;
+  g.userData.body.position.y = Math.sin(t * 1.4) * 0.3;
+  explode(g, t, dt, state);
+}
+
+function buildBalloonMine() {
+  const g = new THREE.Group();
+  const body = new THREE.Group();
+  g.add(body);
+  const colors = [PAL.red, PAL.orange, PAL.yellow, PAL.orange];
+  for (let i = 0; i < 8; i++) {
+    body.add(part(new THREE.SphereGeometry(1.6, 2, 6, (i / 8) * Math.PI * 2, Math.PI / 4), colors[i % 4], { pos: [0, 2.2, 0], scale: [1, 1.2, 1], opts: { emissive: colors[i % 4], emissiveIntensity: 0.25 } }));
+  }
+  body.add(part(new THREE.ConeGeometry(0.9, 1.1, 8), PAL.red, { pos: [0, 0.65, 0], rot: [Math.PI, 0, 0] }));
+  body.add(part(new THREE.BoxGeometry(0.7, 0.5, 0.7), PAL.trunk, { pos: [0, -0.4, 0] }));
+  for (const [x, z] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) body.add(part(new THREE.CylinderGeometry(0.02, 0.02, 0.8, 3), PAL.black, { pos: [x, 0.05, z] }));
+  // it's a mine: spikes around the basket
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    body.add(part(new THREE.ConeGeometry(0.12, 0.5, 4), PAL.metal, { pos: [Math.cos(a) * 0.55, -0.4, Math.sin(a) * 0.55], rot: [0, 0, Math.PI / 2 - 0], scale: 1 }));
+  }
+  g.userData = { body };
+  return g;
+}
+function animateBalloon(g, t, dt, state) {
+  g.userData.body.position.y = Math.sin(t * 0.9) * 0.35;
+  g.userData.body.rotation.y += dt * 0.3;
+  explode(g, t, dt, state);
+}
+
+export const AIRCRAFT = [
+  { id: 'hero-jet', name: 'Hero jet', category: 'Hero', build: buildJet, animate: animateJet, states: ['fly', 'boost', 'bank', 'climb', 'dive', 'hit', 'explode'], size: 7 },
+  { id: 'drone', name: 'Pursuer drone', category: 'Hero', build: buildDrone, animate: animateDrone, states: ['hover', 'alert', 'explode'], size: 5 },
+  { id: 'hornet', name: 'Hornet drone', category: 'Enemies (Valley)', build: buildHornet, animate: animateHornet, states: ['fly', 'explode'], size: 3 },
+  { id: 'interceptor', name: 'Interceptor', category: 'Enemies (Valley)', build: buildInterceptor, animate: animateInterceptor, states: ['fly', 'explode'], size: 4 },
+  { id: 'balloon-mine', name: 'Balloon mine', category: 'Enemies (Valley)', build: buildBalloonMine, animate: animateBalloon, states: ['float', 'explode'], size: 5 },
+];

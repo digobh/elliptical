@@ -4,7 +4,7 @@
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-const files = ['index.html', 'game/index.html'];
+const files = ['index.html', 'game/index.html', 'game/asset-viewer/index.html'];
 const walk = (d) => readdirSync(d).forEach((f) => {
   const p = join(d, f);
   statSync(p).isDirectory() ? walk(p) : p.endsWith('.js') && files.push(p);

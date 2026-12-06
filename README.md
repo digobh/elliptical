@@ -62,6 +62,11 @@ bands, resistance line, take-off, ridges, enemy zones, fuel stations and gorges.
 protocols), shared with the classic app. Take-off runs at level 6 (scaled) until 20 s after lift-off,
 then you glide at the circuit level; +2 while climbing to each ridge (never during a rest).
 
+**Asset pipeline:** every game asset is its own low-poly module in `game/assets/` (shared palette and
+helpers in `kit.js`; `aircraft.js` = hero jet, drone, enemies; `valley.js` = Valley Run set pieces;
+`index.js` = registry with draft/locked status). Review them one by one – rotate, zoom, trigger
+states – in the **asset viewer** at **…/elliptical/game/asset-viewer/**.
+
 **Views:** a **3D chase camera** (default, `game/themes/canyon-3d.js`, Three.js r170 vendored in
 `game/vendor/`, MIT) – canyon walls rise and close in with resistance, bridges to fly under at each
 change, enemies and the drone in 3D, field of view widens with speed – or the **Retro 2D** top-down
