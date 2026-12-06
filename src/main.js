@@ -1,23 +1,23 @@
-import { FtmsMachine } from './ble/ftms-device.js?v=33';
-import { pickAndConnect } from './ble/connect.js?v=33';
-import { SimulatedMachine } from './ble/simulator.js?v=33';
-import { inspectDevice } from './ble/inspector.js?v=33';
-import { describeError } from './errors.js?v=33';
-import { CIRCUITS, totalDuration, pctToLevel } from './workout/circuits.js?v=33';
-import { WorkoutEngine } from './workout/engine.js?v=33';
-import { renderProfile } from './ui/profile-chart.js?v=33';
-import { renderSummaryChart } from './ui/summary-chart.js?v=33';
-import { HistoryView } from './ui/history-view.js?v=33';
-import { DIFFICULTIES, DIFFICULTY_KEYS, applyDifficulty, ceilingFor } from './workout/difficulty.js?v=33';
-import { applyDuration, durationLimits } from './workout/duration.js?v=33';
-import { WorkoutRecorder } from './workout/recorder.js?v=33';
-import { CadenceCoach, MovementWatcher } from './workout/coach.js?v=33';
-import { loadHistory, saveWorkout, clearHistory } from './workout/history.js?v=33';
-import { saveSession, loadSession, clearSession } from './workout/session.js?v=33';
-import { Voice, voiceQuality } from './ui/voice.js?v=33';
-import { CoachAudio } from './ui/coach-audio.js?v=33';
-import { CoachTalk } from './workout/talk.js?v=33';
-import { segClipId } from '../tools/voice-script.mjs?v=33';
+import { FtmsMachine } from './ble/ftms-device.js?v=34';
+import { pickAndConnect } from './ble/connect.js?v=34';
+import { SimulatedMachine } from './ble/simulator.js?v=34';
+import { inspectDevice } from './ble/inspector.js?v=34';
+import { describeError } from './errors.js?v=34';
+import { CIRCUITS, totalDuration, pctToLevel } from './workout/circuits.js?v=34';
+import { WorkoutEngine } from './workout/engine.js?v=34';
+import { renderProfile } from './ui/profile-chart.js?v=34';
+import { renderSummaryChart } from './ui/summary-chart.js?v=34';
+import { HistoryView } from './ui/history-view.js?v=34';
+import { DIFFICULTIES, DIFFICULTY_KEYS, applyDifficulty, ceilingFor } from './workout/difficulty.js?v=34';
+import { applyDuration, durationLimits } from './workout/duration.js?v=34';
+import { WorkoutRecorder } from './workout/recorder.js?v=34';
+import { CadenceCoach, MovementWatcher } from './workout/coach.js?v=34';
+import { loadHistory, saveWorkout, clearHistory } from './workout/history.js?v=34';
+import { saveSession, loadSession, clearSession } from './workout/session.js?v=34';
+import { Voice, voiceQuality } from './ui/voice.js?v=34';
+import { CoachAudio } from './ui/coach-audio.js?v=34';
+import { CoachTalk } from './workout/talk.js?v=34';
+import { segClipId } from '../tools/voice-script.mjs?v=34';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (s) => {
@@ -60,6 +60,19 @@ if (!FtmsMachine.isSupported()) {
 }
 
 $('resume-note').hidden = !loadSession();
+
+// Classic workout or Quiver Raid (remembered).
+function setMode(m) {
+  try { localStorage.setItem('pref-mode', JSON.stringify(m)); } catch { /* ignore */ }
+  document.querySelectorAll('.mode').forEach((b) => {
+    b.classList.toggle('on', b.dataset.mode === m);
+    b.setAttribute('aria-checked', String(b.dataset.mode === m));
+  });
+  $('mode-classic').hidden = m !== 'classic';
+  $('mode-game').hidden = m !== 'game';
+}
+document.querySelectorAll('.mode').forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
+setMode((() => { try { return JSON.parse(localStorage.getItem('pref-mode')) ?? 'classic'; } catch { return 'classic'; } })());
 
 async function runInspector(mode) {
   const pre = $('inspect-out');

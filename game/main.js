@@ -3,22 +3,22 @@
 // coach voice, history) read-only; game logic is in rules.js and the look in
 // themes/. Workouts played here are saved to the same history.
 
-import { pickAndConnect } from '../src/ble/connect.js?v=33';
-import { FtmsMachine } from '../src/ble/ftms-device.js?v=33';
-import { SimulatedMachine } from '../src/ble/simulator.js?v=33';
-import { CIRCUITS, totalDuration } from '../src/workout/circuits.js?v=33';
-import { WorkoutEngine } from '../src/workout/engine.js?v=33';
-import { DIFFICULTIES, DIFFICULTY_KEYS, applyDifficulty, ceilingFor } from '../src/workout/difficulty.js?v=33';
-import { CadenceCoach, MovementWatcher } from '../src/workout/coach.js?v=33';
-import { WorkoutRecorder } from '../src/workout/recorder.js?v=33';
-import { saveWorkout } from '../src/workout/history.js?v=33';
-import { CoachAudio } from '../src/ui/coach-audio.js?v=33';
-import { CoachTalk, isHard } from '../src/workout/talk.js?v=33';
-import { Voice } from '../src/ui/voice.js?v=33';
-import { describeError } from '../src/errors.js?v=33';
-import { segClipId } from '../tools/voice-script.mjs?v=33';
-import { GameRules, GAME_NAME } from './rules.js?v=33';
-import { createCanyonJet } from './themes/canyon-jet.js?v=33';
+import { pickAndConnect } from '../src/ble/connect.js?v=34';
+import { FtmsMachine } from '../src/ble/ftms-device.js?v=34';
+import { SimulatedMachine } from '../src/ble/simulator.js?v=34';
+import { CIRCUITS, totalDuration } from '../src/workout/circuits.js?v=34';
+import { WorkoutEngine } from '../src/workout/engine.js?v=34';
+import { DIFFICULTIES, DIFFICULTY_KEYS, applyDifficulty, ceilingFor } from '../src/workout/difficulty.js?v=34';
+import { CadenceCoach, MovementWatcher } from '../src/workout/coach.js?v=34';
+import { WorkoutRecorder } from '../src/workout/recorder.js?v=34';
+import { saveWorkout } from '../src/workout/history.js?v=34';
+import { CoachAudio } from '../src/ui/coach-audio.js?v=34';
+import { CoachTalk, isHard } from '../src/workout/talk.js?v=34';
+import { Voice } from '../src/ui/voice.js?v=34';
+import { describeError } from '../src/errors.js?v=34';
+import { segClipId } from '../tools/voice-script.mjs?v=34';
+import { GameRules, GAME_NAME } from './rules.js?v=34';
+import { createCanyonJet } from './themes/canyon-jet.js?v=34';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
