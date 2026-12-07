@@ -67,6 +67,11 @@ helpers in `kit.js`; `aircraft.js` = hero jet, drone, enemies; `valley.js` = Val
 `index.js` = registry with draft/locked status). Review them one by one – rotate, zoom, trigger
 states – in the **asset viewer** at **…/elliptical/game/asset-viewer/**.
 
+**Flight Lab** (`game/lab/`, …/elliptical/game/lab/): the plane and the valley only, to tune the core
+feeling step by step. Altitude is locked to a machine value (speed by default; or cadence / watts) with
+adjustable take-off and full-altitude points; speed, cadence, altitude and the raw machine data are on
+screen, with resistance −/+.
+
 **Views:** a **3D chase camera** (default, `game/themes/canyon-3d.js`, Three.js r170 vendored in
 `game/vendor/`, MIT) – canyon walls rise and close in with resistance, bridges to fly under at each
 change, enemies and the drone in 3D, field of view widens with speed – or the **Retro 2D** top-down

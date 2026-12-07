@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Flight Lab</title>
+  <style>
+    :root { --bg: #0e1424; --panel: #182036; --line: #2a3555; --text: #f2f4ff; --dim: #9aa3bf; --yellow: #ffd23f; --green: #3ddc97; --red: #ff5a5a; color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, sans-serif; }
+    [hidden] { display: none !important; }
+    .wrap { max-width: 640px; margin: 0 auto; padding: 10px 12px 24px; }
+    h1 { font-size: 17px; margin: 4px 0 10px; display: flex; justify-content: space-between; align-items: center; }
+    h1 a { font-size: 13px; color: #7fd3ff; font-weight: 400; }
+    button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; cursor: pointer; }
+    button.primary { background: var(--yellow); color: #1a1400; border-color: var(--yellow); font-weight: 600; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .stage { position: relative; }
+    canvas { width: 100%; height: 56dvh; display: block; border-radius: 12px; background: #4fb3ff; }
+    .hud { position: absolute; left: 8px; right: 8px; top: 8px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; pointer-events: none; }
+    .hud div { background: #000a; border-radius: 10px; padding: 6px 8px; text-align: center; }
+    .hud b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; line-height: 1.1; }
+    .hud span { font-size: 11px; color: var(--dim); }
+    .state { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; font-weight: 700; font-size: 16px; text-shadow: 0 2px 4px #000; pointer-events: none; }
+    .raw { font-family: ui-monospace, monospace; font-size: 12px; color: var(--yellow); margin: 8px 0; min-height: 1.4em; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-top: 10px; }
+    .card h2 { font-size: 13px; color: var(--dim); margin: 0 0 6px; text-transform: uppercase; letter-spacing: .05em; }
+    label.sl { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin: 8px 0; font-size: 13px; }
+    label.sl input { grid-column: 1 / -1; width: 100%; accent-color: var(--yellow); }
+    select { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
+    .lvl { font-size: 22px; font-weight: 700; min-width: 2ch; text-align: center; }
+    .log { font-family: ui-monospace, monospace; font-size: 11px; color: var(--dim); white-space: pre-wrap; max-height: 140px; overflow: auto; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>✈ Flight Lab <a href="../">← Game</a></h1>
+
+  <div id="connect" class="row">
+    <button id="l-ble" class="primary">Connect machine</button>
+    <button id="l-sim">Simulator</button>
+    <span id="l-status" class="raw"></span>
+  </div>
+
+  <div class="stage">
+    <canvas id="c"></canvas>
+    <div class="hud">
+      <div><b id="v-speed">–</b><span>SPEED km/h</span></div>
+      <div><b id="v-alt">0</b><span>ALTITUDE m</span></div>
+      <div><b id="v-cad">–</b><span>CADENCE</span></div>
+    </div>
+    <div id="v-state" class="state">ON THE RUNWAY</div>
+  </div>
+  <div id="raw" class="raw">No machine data yet.</div>
+
+  <div id="sim" class="card" hidden>
+    <h2>Simulator</h2>
+    <label class="sl"><span>Pedalling (cadence)</span><b id="sim-v">0</b><input id="sim-cad" type="range" min="0" max="160" value="0"></label>
+  </div>
+
+  <div class="card">
+    <h2>Altitude = machine speed</h2>
+    <div class="row">Driven by <select id="src">
+      <option value="speedKmh">Speed (km/h)</option>
+      <option value="cadence">Cadence</option>
+      <option value="powerW">Watts</option>
+    </select></div>
+    <label class="sl"><span>Take off at</span><b id="to-v"></b><input id="to" type="range" min="0.2" max="10" step="0.1"></label>
+    <label class="sl"><span>Full altitude at</span><b id="full-v"></b><input id="full" type="range" min="2" max="40" step="0.5"></label>
+    <label class="sl"><span>Full altitude (m)</span><b id="maxalt-v"></b><input id="maxalt" type="range" min="20" max="300" step="10"></label>
+  </div>
+
+  <div class="card">
+    <h2>Resistance</h2>
+    <div class="row"><button id="r-minus">−</button><span id="r-lvl" class="lvl">–</span><button id="r-plus">+</button>
+      <span class="raw" id="r-note" style="margin:0"></span></div>
+  </div>
+
+  <div class="card"><h2>Log</h2><div id="log" class="log"></div></div>
+</div>
+<script type="module" src="lab.js?v=50"></script>
+</body>
+</html>

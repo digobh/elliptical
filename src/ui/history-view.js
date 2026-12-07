@@ -2,8 +2,8 @@
 import {
   period, shift, inRange, totals, change, weekDays, monthCalendar, monthWeeks, streaks, records, dayKey, startOfDay,
   previousComparable, rangeLabel,
-} from '../workout/stats.js?v=48';
-import { renderSummaryChart } from './summary-chart.js?v=48';
+} from '../workout/stats.js?v=50';
+import { renderSummaryChart } from './summary-chart.js?v=50';
 
 const fmtTime = (s) => {
   s = Math.round(s ?? 0);
