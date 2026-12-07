@@ -3,44 +3,53 @@
 //   below "take off at" → on the runway; at "full altitude at" → max height.
 // Everything is shown on screen so the real machine data can be checked.
 
-import { pickAndConnect } from '../../src/ble/connect.js?v=52';
-import { SimulatedMachine } from '../../src/ble/simulator.js?v=52';
-import { describeError } from '../../src/errors.js?v=52';
-import { THREE, PAL } from '../assets/kit.js?v=52';
-import { AIRCRAFT } from '../assets/aircraft.js?v=52';
-import { VALLEY } from '../assets/valley.js?v=52';
+import { pickAndConnect } from '../../src/ble/connect.js?v=53';
+import { SimulatedMachine } from '../../src/ble/simulator.js?v=53';
+import { describeError } from '../../src/errors.js?v=53';
+import { THREE, PAL } from '../assets/kit.js?v=53';
+import { AIRCRAFT } from '../assets/aircraft.js?v=53';
+import { SignalFilter, FlightModel } from './flight-model.js?v=53';
+import { VALLEY } from '../assets/valley.js?v=53';
 
 const $ = (id) => document.getElementById(id);
 const log = (m) => { $('log').textContent = `${new Date().toLocaleTimeString()} ${m}\n${$('log').textContent}`.slice(0, 5000); };
 
 // ---------- settings (remembered) ----------
-const DEFAULTS = { src: 'speedKmh', to: 1.5, full: 10, maxalt: 120 };
+const DEFAULTS = { src: 'speedKmh', to: 1.5, full: 10, maxalt: 120, smooth: 1.4 };
 const load = () => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('flight-lab') || '{}') }; } catch { return { ...DEFAULTS }; } };
 const cfg = load();
+// noisy machine readings → smooth flight (see flight-model.js)
+const filter = new SignalFilter({ tau: cfg.smooth });
+const speedFilter = new SignalFilter({ tau: cfg.smooth, deadBand: 0.02 });
+const flight = new FlightModel();
+let smoothV = null, smoothKmh = 0;
 const save = () => { try { localStorage.setItem('flight-lab', JSON.stringify(cfg)); } catch { /* ignore */ } };
 const RANGES = { speedKmh: { to: [0.2, 10, 0.1, 1.5], full: [2, 40, 0.5, 10] }, cadence: { to: [1, 60, 1, 10], full: [10, 200, 1, 60] }, powerW: { to: [1, 100, 1, 10], full: [20, 400, 5, 150] } };
 function bindSettings() {
   $('src').value = cfg.src;
   const r = RANGES[cfg.src];
   for (const k of ['to', 'full']) Object.assign($(k), { min: r[k][0], max: r[k][1], step: r[k][2] });
-  $('to').value = cfg.to; $('full').value = cfg.full; $('maxalt').value = cfg.maxalt;
+  $('to').value = cfg.to; $('full').value = cfg.full; $('maxalt').value = cfg.maxalt; $('smooth').value = cfg.smooth;
+  $('smooth-v').textContent = `${cfg.smooth.toFixed(1)} s`;
+  filter.tau = cfg.smooth; speedFilter.tau = cfg.smooth;
   const unit = { speedKmh: 'km/h', cadence: '', powerW: 'W' }[cfg.src];
   $('to-v').textContent = `${cfg.to} ${unit}`; $('full-v').textContent = `${cfg.full} ${unit}`; $('maxalt-v').textContent = `${cfg.maxalt} m`;
 }
-$('src').onchange = (e) => { cfg.src = e.target.value; cfg.to = RANGES[cfg.src].to[3]; cfg.full = RANGES[cfg.src].full[3]; save(); bindSettings(); };
-for (const k of ['to', 'full', 'maxalt']) $(k).oninput = (e) => { cfg[k] = Number(e.target.value); if (cfg.full <= cfg.to) cfg.full = cfg.to + 1; save(); bindSettings(); };
+$('src').onchange = (e) => { filter.reset(); cfg.src = e.target.value; cfg.to = RANGES[cfg.src].to[3]; cfg.full = RANGES[cfg.src].full[3]; save(); bindSettings(); };
+for (const k of ['to', 'full', 'maxalt', 'smooth']) $(k).oninput = (e) => { cfg[k] = Number(e.target.value); if (cfg.full <= cfg.to) cfg.full = cfg.to + 1; save(); bindSettings(); };
 bindSettings();
 
 // ---------- machine ----------
 let machine = null, data = {}, dataAt = 0, level = null;
-let rateCount = 0, rateHz = 0;
+let rateCount = 0, rateHz = 0, lastPush = 0;
 setInterval(() => { rateHz = rateCount; rateCount = 0; }, 1000);
-const history = [];   // [time, value] of the chosen source, for anticipating slow-downs
 async function use(m, connected) {
   m.addEventListener('data', (e) => {
+    const now = performance.now() / 1000;
+    const gap = lastPush ? Math.min(1, now - lastPush) : 0.25; lastPush = now;
     data = { ...data, ...e.detail }; dataAt = Date.now(); rateCount++;
-    const v = data[cfg.src];
-    if (v != null) { history.push([performance.now() / 1000, v]); while (history.length && history[0][0] < performance.now() / 1000 - 2) history.shift(); }
+    smoothV = filter.push(data[cfg.src], gap, cfg.full);
+    smoothKmh = speedFilter.push(data.speedKmh, gap, 14) ?? 0;
   });
   m.fastPoll = true;   // iFit: ask for live data ~4× more often than the classic app
   m.addEventListener('log', (e) => log(e.detail));
@@ -171,33 +180,27 @@ function frame(now) {
   const t = now / 1000;
   resize();
   const fresh = dataAt && Date.now() - dataAt < 4000;
-  let v = fresh ? data[cfg.src] : null;
-  // Anticipate slow-downs: the flywheel keeps the reading up for a while after you
-  // stop, so when the value is clearly falling, aim where it is heading (~1 s ahead).
-  if (v != null && history.length > 2) {
-    const [t0, v0] = history[0], [t1, v1] = history[history.length - 1];
-    const slope = (v1 - v0) / Math.max(0.3, t1 - t0);
-    if (slope < -0.05 * cfg.full) v = Math.max(0, v + slope * 1.0);
-  }
+  // smoothed machine value → target height → flight model (eases, limits, pitch)
+  const v = fresh ? smoothV : 0;
   alt = altitudeFrom(v);
-  const kmh = fresh ? (data.speedKmh ?? 0) : 0;
+  const kmh = fresh ? smoothKmh : 0;
   const speedFrac = Math.min(1, kmh / 14);
-  // forward speed = machine speed (strongly scaled so you see it)
-  speedU += (kmh * 9 - speedU) * Math.min(1, dt * 3);
+  speedU += (kmh * 9 - speedU) * Math.min(1, dt * 1.5);
   z -= speedU * dt;
-
-  // one quick smoothing; down faster than up
-  const wantY = GROUND_Y + alt * cfg.maxalt;
-  altY += (wantY - altY) * Math.min(1, dt * (wantY < altY ? 4 : 2.6));
+  flight.step(alt * cfg.maxalt, dt, Math.max(6, speedU));
+  const altY_ = GROUND_Y + flight.alt;
+  altY = altY_;
+  const wantY = altY;
   // the faster, the brighter and the wider the view; flame follows the speed
   renderer.toneMappingExposure += (0.8 + speedFrac * 0.65 - renderer.toneMappingExposure) * Math.min(1, dt * 2);
   const fov = 58 + speedFrac * 22;
   if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 2); camera.updateProjectionMatrix(); }
   jet.userData.throttle = speedU > 0.5 ? speedFrac : 0;
-  const onGround = altY < GROUND_Y + 0.5;
+  const onGround = flight.alt < 0.3;
   jet.position.set(0, altY, z);
-  jetA.animate(jet, t, dt, onGround ? 'fly' : wantY > altY + 2 ? 'climb' : wantY < altY - 2 ? 'dive' : 'fly');
-  if (onGround) jet.userData.body.position.y = 0;                 // no bobbing on the runway
+  jet.userData.pitch = flight.pitch;
+  jet.userData.grounded = onGround;
+  jetA.animate(jet, t, dt, 'fly');
   jet.userData.flame.visible = speedU > 0.5;
   jet.userData.core.visible = speedU > 0.5;
   shadow.position.set(0, 0.1, z + 1);
@@ -225,7 +228,8 @@ function frame(now) {
   renderer.render(scene, camera);
 
   // HUD
-  $('v-speed').textContent = fresh && data.speedKmh != null ? data.speedKmh.toFixed(1) : '–';
+  $('v-speed').textContent = fresh ? smoothKmh.toFixed(1) : '–';
+  $('v-raw').textContent = fresh && data.speedKmh != null ? `raw ${data.speedKmh.toFixed(1)}` : '';
   $('v-cad').textContent = fresh && data.cadence != null ? Math.round(data.cadence) : '–';
   $('v-alt').textContent = Math.round((altY - GROUND_Y));
   $('v-state').textContent = !machine ? 'CONNECT A MACHINE OR THE SIMULATOR' : !fresh ? 'WAITING FOR MACHINE DATA…'

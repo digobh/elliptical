@@ -45,7 +45,7 @@
   <div class="stage">
     <canvas id="c"></canvas>
     <div class="hud">
-      <div><b id="v-speed">–</b><span>SPEED km/h</span></div>
+      <div><b id="v-speed">–</b><span>SPEED km/h <i id="v-raw" style="font-style:normal;opacity:.7"></i></span></div>
       <div><b id="v-alt">0</b><span>ALTITUDE m</span></div>
       <div><b id="v-cad">–</b><span>CADENCE</span></div>
     </div>
@@ -68,6 +68,7 @@
     <label class="sl"><span>Take off at</span><b id="to-v"></b><input id="to" type="range" min="0.2" max="10" step="0.1"></label>
     <label class="sl"><span>Full altitude at</span><b id="full-v"></b><input id="full" type="range" min="2" max="40" step="0.5"></label>
     <label class="sl"><span>Full altitude (m)</span><b id="maxalt-v"></b><input id="maxalt" type="range" min="20" max="300" step="10"></label>
+    <label class="sl"><span>Smoothness (higher = calmer, slower to react)</span><b id="smooth-v"></b><input id="smooth" type="range" min="0.4" max="3" step="0.1"></label>
   </div>
 
   <div class="card">
@@ -78,6 +79,6 @@
 
   <div class="card"><h2>Log</h2><div id="log" class="log"></div></div>
 </div>
-<script type="module" src="lab.js?v=52"></script>
+<script type="module" src="lab.js?v=53"></script>
 </body>
 </html>

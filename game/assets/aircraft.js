@@ -1,7 +1,7 @@
 // Aircraft: hero jet, pursuer drone, Valley Run enemies. Nose points to −z.
 // Each asset: build() → THREE.Group; animate(obj, t, dt, state); states: names the viewer can trigger.
 
-import { THREE, PAL, part, slab, jitter, mat } from './kit.js?v=52';
+import { THREE, PAL, part, slab, jitter, mat } from './kit.js?v=53';
 
 // ---------------------------------------------------------------- hero jet
 function buildJet() {
@@ -51,9 +51,10 @@ function animateJet(g, t, dt, state) {
     flame.material = mat(new THREE.Color(0xff6a1a).lerp(new THREE.Color(0xffd23f), th).getHex(), { emissive: new THREE.Color(0xff5a00).lerp(new THREE.Color(0xffe680), th).getHex() });
     core.material = mat(new THREE.Color(0xffd23f).lerp(new THREE.Color(0xffffff), th).getHex(), { emissive: new THREE.Color(0xffc040).lerp(new THREE.Color(0xffffff), th).getHex() });
   }
-  body.position.y = state === 'explode' ? body.position.y : Math.sin(t * 2) * 0.12;
+  body.position.y = state === 'explode' ? body.position.y : (g.userData.grounded ? 0 : Math.sin(t * 2) * 0.12);
   body.rotation.z = state === 'bank' ? Math.sin(t * 1.5) * 0.6 : Math.sin(t * 0.8) * 0.06;
-  body.rotation.x = state === 'climb' ? -0.35 : state === 'dive' ? 0.35 : 0;
+  // pitch (nose up = positive): the game can drive it smoothly via userData.pitch
+  body.rotation.x = g.userData.pitch ?? (state === 'climb' ? 0.3 : state === 'dive' ? -0.3 : 0);
   const hit = state === 'hit' && Math.floor(t * 10) % 2;
   body.children.forEach((m) => { if (m.material?.emissive && m !== flame && m !== core) m.material = hit ? mat(PAL.red, { emissive: 0x661100 }) : m.userData.orig ?? (m.userData.orig = m.material); });
   explode(g, t, dt, state);
