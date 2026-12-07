@@ -4,7 +4,7 @@
 // view = { speed, paused, segIndex, zone {biome,width,kind}, next {biome,width,kind,inS}|null,
 //          gap, maxGap, chasing, invulnerable, enemies, shooting }
 
-import * as THREE from '../vendor/three.module.min.js?v=50';
+import * as THREE from '../vendor/three.module.min.js?v=51';
 
 const BIOMES = [
   { name: 'MEADOWS', sky: 0x8fc8ff, fog: 0xa9d6ff, ground: [0x3c9a3f, 0x2f7d32], wall: [0x5e8f3e, 0x7a6a4a], water: 0x2b62c9, prop: 'tree' },

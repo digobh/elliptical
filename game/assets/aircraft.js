@@ -1,7 +1,7 @@
 // Aircraft: hero jet, pursuer drone, Valley Run enemies. Nose points to −z.
 // Each asset: build() → THREE.Group; animate(obj, t, dt, state); states: names the viewer can trigger.
 
-import { THREE, PAL, part, slab, jitter, mat } from './kit.js?v=50';
+import { THREE, PAL, part, slab, jitter, mat } from './kit.js?v=51';
 
 // ---------------------------------------------------------------- hero jet
 function buildJet() {

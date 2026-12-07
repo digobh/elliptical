@@ -1,7 +1,7 @@
 // Valley Run set pieces: take-off airstrip, nature, buildings and obstacles.
 // Style: faceted, flat-shaded, sunny palette (style refs: valley, floating island).
 
-import { THREE, PAL, part, jitter, hash } from './kit.js?v=50';
+import { THREE, PAL, part, jitter, hash } from './kit.js?v=51';
 
 const still = () => {};
 

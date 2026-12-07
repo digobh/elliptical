@@ -1,7 +1,7 @@
 // Asset viewer: review each low-poly asset on its own (rotate, zoom, trigger states),
 // or all of them together to judge the overall style.
-import { THREE, PAL } from '../assets/kit.js?v=50';
-import { ASSETS } from '../assets/index.js?v=50';
+import { THREE, PAL } from '../assets/kit.js?v=51';
+import { ASSETS } from '../assets/index.js?v=51';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');

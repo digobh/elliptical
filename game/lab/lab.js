@@ -3,12 +3,12 @@
 //   below "take off at" → on the runway; at "full altitude at" → max height.
 // Everything is shown on screen so the real machine data can be checked.
 
-import { pickAndConnect } from '../../src/ble/connect.js?v=50';
-import { SimulatedMachine } from '../../src/ble/simulator.js?v=50';
-import { describeError } from '../../src/errors.js?v=50';
-import { THREE, PAL } from '../assets/kit.js?v=50';
-import { AIRCRAFT } from '../assets/aircraft.js?v=50';
-import { VALLEY } from '../assets/valley.js?v=50';
+import { pickAndConnect } from '../../src/ble/connect.js?v=51';
+import { SimulatedMachine } from '../../src/ble/simulator.js?v=51';
+import { describeError } from '../../src/errors.js?v=51';
+import { THREE, PAL } from '../assets/kit.js?v=51';
+import { AIRCRAFT } from '../assets/aircraft.js?v=51';
+import { VALLEY } from '../assets/valley.js?v=51';
 
 const $ = (id) => document.getElementById(id);
 const log = (m) => { $('log').textContent = `${new Date().toLocaleTimeString()} ${m}\n${$('log').textContent}`.slice(0, 5000); };
