@@ -1,7 +1,7 @@
 // Low-poly toolkit shared by every asset: palette, flat-shaded materials and
 // helpers for faceted, slightly irregular shapes (the look of the style refs).
 
-import * as THREE from '../vendor/three.module.min.js?v=51';
+import * as THREE from '../vendor/three.module.min.js?v=52';
 
 export { THREE };
 

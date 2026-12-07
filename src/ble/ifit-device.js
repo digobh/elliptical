@@ -12,9 +12,9 @@ import {
   IFIT, MAX_LEVEL, PRE_UNLOCK, POST_UNLOCK, POLL_CYCLE, RESISTANCE_SLOT, CMD, STATUS,
   resistancePackets, parseIfitPacket, toHex, frame, findAck,
   packetize, message, resistanceMessage, Reassembler, replyInfo, parsePollA,
-} from './ifit-protocol.js?v=51';
-import { UNLOCK_KEYS } from './ifit-keys.js?v=51';
-import { PROFILE_420E } from './ifit-420e.js?v=51';
+} from './ifit-protocol.js?v=52';
+import { UNLOCK_KEYS } from './ifit-keys.js?v=52';
+import { PROFILE_420E } from './ifit-420e.js?v=52';
 
 const KEY_STORE = 'ifit-unlock-key';
 const loadKey = () => { try { return localStorage.getItem(KEY_STORE); } catch { return null; } };
@@ -134,7 +134,7 @@ export class IfitMachine extends EventTarget {
 
   async _poll420E() {
     const P = this.profile;
-    let flip = false;
+    let flip = false, n = 0;
     while (this._running) {
       try {
         if (this._pendingLevel != null) {
@@ -145,11 +145,14 @@ export class IfitMachine extends EventTarget {
           this.lastResistanceAck = r ? verdictOf(r.status) : 'no reply';
           this.log(`Set resistance ${level}: ${this.lastResistanceAck}`);
         }
-        await this._request((flip = !flip) ? P.pollA : P.pollB);
+        // Normal: alternate status polls A/B like the iFit app. Fast mode (Flight
+        // Lab): ask for the live-data poll A every time, B only now and then.
+        if (this.fastPoll) { n++; await this._request(n % 5 === 0 ? P.pollB : P.pollA); }
+        else await this._request((flip = !flip) ? P.pollA : P.pollB);
       } catch (e) {
         this.log(`Write failed: ${e?.message ?? e}`);
       }
-      await sleep(200);
+      await sleep(this.fastPoll ? 40 : 200);
     }
   }
 

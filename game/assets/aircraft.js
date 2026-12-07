@@ -1,7 +1,7 @@
 // Aircraft: hero jet, pursuer drone, Valley Run enemies. Nose points to −z.
 // Each asset: build() → THREE.Group; animate(obj, t, dt, state); states: names the viewer can trigger.
 
-import { THREE, PAL, part, slab, jitter, mat } from './kit.js?v=51';
+import { THREE, PAL, part, slab, jitter, mat } from './kit.js?v=52';
 
 // ---------------------------------------------------------------- hero jet
 function buildJet() {
@@ -37,10 +37,20 @@ function buildJet() {
 
 function animateJet(g, t, dt, state) {
   const { body, flame, core } = g.userData;
-  const boost = state === 'boost';
-  const f = (boost ? 1.8 : 1) * (0.85 + Math.sin(t * 40) * 0.15);
-  flame.scale.set(1, f, 1); core.scale.set(1, f, 1);
+  // throttle 0..1 (set by the game from your speed); otherwise from the state
+  const th = g.userData.throttle ?? (state === 'boost' ? 1 : 0.45);
+  const flick = 0.88 + Math.sin(t * 40) * 0.12;
+  const f = (0.35 + th * 1.9) * flick;                 // flame length grows with speed
+  const w = 0.7 + th * 0.6;                            // and gets wider
+  flame.scale.set(w, f, w); core.scale.set(w, f * 1.1, w);
   flame.position.z = 3.05 + 0.5 * f;
+  core.position.z = 2.9 + 0.35 * f;
+  // colour: deep orange when slow → yellow-white when fast
+  if (g.userData.lastTh == null || Math.abs(g.userData.lastTh - th) > 0.02) {
+    g.userData.lastTh = th;
+    flame.material = mat(new THREE.Color(0xff6a1a).lerp(new THREE.Color(0xffd23f), th).getHex(), { emissive: new THREE.Color(0xff5a00).lerp(new THREE.Color(0xffe680), th).getHex() });
+    core.material = mat(new THREE.Color(0xffd23f).lerp(new THREE.Color(0xffffff), th).getHex(), { emissive: new THREE.Color(0xffc040).lerp(new THREE.Color(0xffffff), th).getHex() });
+  }
   body.position.y = state === 'explode' ? body.position.y : Math.sin(t * 2) * 0.12;
   body.rotation.z = state === 'bank' ? Math.sin(t * 1.5) * 0.6 : Math.sin(t * 0.8) * 0.06;
   body.rotation.x = state === 'climb' ? -0.35 : state === 'dive' ? 0.35 : 0;
