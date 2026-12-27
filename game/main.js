@@ -3,26 +3,26 @@
 // coach voice, history) read-only; game logic is in rules.js and the look in
 // themes/. Workouts played here are saved to the same history.
 
-import { pickAndConnect } from '../src/ble/connect.js?v=53';
-import { FtmsMachine } from '../src/ble/ftms-device.js?v=53';
-import { SimulatedMachine } from '../src/ble/simulator.js?v=53';
-import { CIRCUITS, totalDuration, pctToLevel } from '../src/workout/circuits.js?v=53';
-import { applyDuration, durationLimits } from '../src/workout/duration.js?v=53';
-import { WorkoutEngine } from '../src/workout/engine.js?v=53';
-import { DIFFICULTIES, DIFFICULTY_KEYS, applyDifficulty, ceilingFor } from '../src/workout/difficulty.js?v=53';
-import { CadenceCoach, MovementWatcher } from '../src/workout/coach.js?v=53';
-import { WorkoutRecorder } from '../src/workout/recorder.js?v=53';
-import { saveWorkout } from '../src/workout/history.js?v=53';
-import { CoachAudio } from '../src/ui/coach-audio.js?v=53';
-import { CoachTalk, isHard } from '../src/workout/talk.js?v=53';
-import { Voice } from '../src/ui/voice.js?v=53';
-import { describeError } from '../src/errors.js?v=53';
-import { segClipId } from '../tools/voice-script.mjs?v=53';
-import { GameRules, GAME_NAME, biomeFor } from './rules.js?v=53';
-import { createCanyonJet } from './themes/canyon-jet.js?v=53';
-import { createCanyon3D } from './themes/canyon-3d.js?v=53';
-import { missionPlan, takeoffLevel, TAKEOFF_BOOST_S, RIDGE_BOOST } from './plan.js?v=53';
-import { renderMissionMap, planSummary } from './map.js?v=53';
+import { pickAndConnect } from '../src/ble/connect.js?v=55';
+import { FtmsMachine } from '../src/ble/ftms-device.js?v=55';
+import { SimulatedMachine } from '../src/ble/simulator.js?v=55';
+import { CIRCUITS, totalDuration, pctToLevel } from '../src/workout/circuits.js?v=55';
+import { applyDuration, durationLimits } from '../src/workout/duration.js?v=55';
+import { WorkoutEngine } from '../src/workout/engine.js?v=55';
+import { DIFFICULTIES, DIFFICULTY_KEYS, applyDifficulty, ceilingFor } from '../src/workout/difficulty.js?v=55';
+import { CadenceCoach, MovementWatcher } from '../src/workout/coach.js?v=55';
+import { WorkoutRecorder } from '../src/workout/recorder.js?v=55';
+import { saveWorkout } from '../src/workout/history.js?v=55';
+import { CoachAudio } from '../src/ui/coach-audio.js?v=55';
+import { CoachTalk, isHard } from '../src/workout/talk.js?v=55';
+import { Voice } from '../src/ui/voice.js?v=55';
+import { describeError } from '../src/errors.js?v=55';
+import { segClipId } from '../tools/voice-script.mjs?v=55';
+import { GameRules, GAME_NAME, biomeFor } from './rules.js?v=55';
+import { createCanyonJet } from './themes/canyon-jet.js?v=55';
+import { createCanyon3D } from './themes/canyon-3d.js?v=55';
+import { missionPlan, RIDGE_BOOST } from './plan.js?v=55';
+import { renderMissionMap, planSummary } from './map.js?v=55';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -240,10 +240,8 @@ function startMission(base, difficulty) {
   const engine = new GameEngine(machine);
   engine.load(circuit);
   engine.setCeiling(mission.ceiling);
-  engine.setBoost({ min: takeoffLevel(machine.range, mission.ceiling), add: 0 });   // take-off effort from the start
   game = {
-    base, circuit, difficulty, engine, plan: mission.plan, takeoffAt: null,
-    takeoffLevel: takeoffLevel(machine.range, mission.ceiling),
+    base, circuit, difficulty, engine, plan: mission.plan,
     rules: new GameRules({ difficulty }),
     coach: new CadenceCoach(),
     watcher: new MovementWatcher({ stopAfterS: 15 }),
@@ -299,10 +297,9 @@ function loop(now) {
       segRemaining, level, prevLevel, range, next, moving: game.moving });
     game.levelUp = false;
     events.forEach(onGameEvent);
-    // Resistance boosts: take-off effort (until 20 s after lift-off), +2 while climbing to a ridge.
-    const takeoffActive = game.takeoffAt == null || engine.elapsed < game.takeoffAt + TAKEOFF_BOOST_S;
+    // Resistance boost: +2 while climbing to a ridge (no take-off boost any more).
     const ridgeActive = (seg.kind ?? 'work') !== 'recover' && rules.ridges.some((r) => !r.resolved);
-    engine.setBoost({ min: takeoffActive ? game.takeoffLevel : null, add: ridgeActive ? RIDGE_BOOST : 0 });
+    engine.setBoost({ min: null, add: ridgeActive ? RIDGE_BOOST : 0 });
   }
   const frac = (l) => (l - range.min) / Math.max(1, range.max - range.min);
   const gorge = (sg) => (isHard(sg) ? 0.25 : 0);     // hard segments squeeze into a narrow gorge
@@ -328,7 +325,6 @@ function onGameEvent(e) {
   theme.event(e);
   if (e.type === 'hit' && e.by !== 'splash') { sfx('hit'); banner(e.shields > 0 ? 'SHIELD LOST!' : 'HIT!', 'bad'); navigator.vibrate?.(200); }
   if (e.type === 'combo') sfx('combo');
-  if (e.type === 'takeoff' && e.from === 'deck') game.takeoffAt = game.engine.elapsed;
   if (e.type === 'takeoff') { sfx('takeoff'); banner(e.from === 'deck' ? 'TAKE OFF!' : 'AIRBORNE!', 'good'); }
   if (e.type === 'splash') { sfx('splash'); banner('SPLASH!', 'bad'); navigator.vibrate?.([120, 60, 120]); }
   if (e.type === 'ridge-ahead') { sfx('warn'); banner('RIDGE AHEAD – CLIMB!', 'bad'); }

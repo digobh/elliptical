@@ -2,14 +2,14 @@
 // (not random), so the mission map shows exactly what you'll fly through and
 // the game can raise the resistance for take-off and before each ridge.
 
-import { CONFIG, biomeFor, isHardSeg } from './rules.js?v=53';
+import { CONFIG, biomeFor, isHardSeg } from './rules.js?v=55';
 
-/** Take-off resistance: level 6 on a 16-level machine, scaled for others, within the difficulty cap. */
+/** (Retired) take-off resistance: level 6 on a 16-level machine. Kept for reference; no longer applied –
+ * take-off now happens at the warm-up level, like a real plane picking up speed on the runway. */
 export function takeoffLevel(range, ceiling = range.max) {
   const l = Math.round(range.min + ((range.max - range.min) * 5) / 15);
   return Math.min(ceiling, Math.max(range.min, l));
 }
-export const TAKEOFF_BOOST_S = 20;   // seconds after the start with take-off resistance
 export const RIDGE_BOOST = 2;        // extra levels while climbing to clear a ridge
 
 /**
@@ -47,12 +47,10 @@ export function missionPlan(circuit, levels, range, ceiling = range.max, c = CON
   });
   ridges.sort((a, b) => a.t - b.t);
 
-  // Resistance you'll get: the circuit, plus take-off effort and +2 on the way up to each ridge.
-  const tl = takeoffLevel(range, ceiling);
+  // Resistance you'll get: the circuit, plus +2 on the way up to each ridge.
   const levelAt = (x) => {
     const s = segs.find((g) => x >= g.start && x < g.end) ?? segs[segs.length - 1];
     let l = s.level;
-    if (x < TAKEOFF_BOOST_S) l = Math.max(l, tl);
     // climbing to a ridge: +2 – but never during a recovery/rest, which stays a rest
     if (s.kind !== 'recover' && ridges.some((r) => x >= r.t - c.ridgeTravelS && x < r.t)) l = Math.min(range.max, Math.max(l, s.level + RIDGE_BOOST));
     return l;
@@ -63,6 +61,6 @@ export function missionPlan(circuit, levels, range, ceiling = range.max, c = CON
     if (!resistance.length || resistance[resistance.length - 1][1] !== l) resistance.push([x, l]);
   }
   resistance.push([total, levelAt(total - 0.001)]);
-  return { total, segs, ridges, enemyZones, stations, gorges, bridges, takeoff: [0, TAKEOFF_BOOST_S], resistance, takeoffLevel: tl,
+  return { total, segs, ridges, enemyZones, stations, gorges, bridges, resistance, takeoffLevel: segs[0].level,
     maxLevel: Math.max(...resistance.map((r) => r[1])), minLevel: Math.min(...resistance.map((r) => r[1])) };
 }

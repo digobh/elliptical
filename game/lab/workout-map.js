@@ -1,0 +1,64 @@
+// Workout map: the whole workout as one picture, like the classic app's chart,
+// with the flight phase of each part on top.
+//   bars        = resistance level per segment (height), width = time
+//   bar colour  = warm-up / work / recovery / cool-down (like the classic app)
+//   top strip   = flight phase: take-off, climb, cruise, descent, glide, landing
+//   white line  = where you are now
+
+import { PHASES } from './flight-plan.js?v=55';
+
+const NS = 'http://www.w3.org/2000/svg';
+const el = (name, attrs = {}, text) => {
+  const n = document.createElementNS(NS, name);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (text != null) n.textContent = text;
+  return n;
+};
+const KIND = { warmup: '#4aa8ff', work: '#ff7a3d', recover: '#3ddc97', cooldown: '#9b7bff' };
+const fmt = (s) => `${Math.floor(s / 60)}′`;
+
+export function renderWorkoutMap(svg, plan, { maxLevel = 16 } = {}) {
+  svg.replaceChildren();
+  const W = Math.max(280, Math.round(svg.clientWidth || svg.parentElement?.clientWidth || 600));
+  const H = 170, stripH = 26, top = stripH + 16, bottom = 18;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const x = (t) => (t / plan.total) * W;
+  const y = (l) => H - bottom - (l / maxLevel) * (H - top - bottom);
+
+  // grid lines every 4 levels
+  for (let l = 4; l <= maxLevel; l += 4) {
+    svg.append(el('line', { x1: 0, x2: W, y1: y(l), y2: y(l), stroke: '#ffffff18' }));
+    svg.append(el('text', { x: W - 2, y: y(l) - 2, fill: '#ffffff55', 'font-size': 9, 'text-anchor': 'end' }, `L${l}`));
+  }
+  // bars
+  for (const s of plan.segs) {
+    const x0 = x(s.start), w = Math.max(1, x(s.end) - x0 - 1);
+    const r = el('rect', { x: x0 + 0.5, y: y(s.level), width: w, height: H - bottom - y(s.level), fill: KIND[s.kind] ?? KIND.work, rx: 2, opacity: 0.85 });
+    r.dataset.index = s.index;
+    svg.append(r);
+    if (w >= 16) svg.append(el('text', { x: x0 + w / 2, y: y(s.level) - 3, fill: '#fff', 'font-size': 10, 'font-weight': 700, 'text-anchor': 'middle' }, s.level));
+  }
+  // flight phase strip
+  for (const b of plan.blocks) {
+    const ph = PHASES[b.phase], x0 = x(b.start), w = Math.max(1, x(b.end) - x0 - 1);
+    svg.append(el('rect', { x: x0 + 0.5, y: 0, width: w, height: stripH, fill: ph.color, opacity: 0.9, rx: 3 }));
+    const label = w > 70 ? `${ph.icon} ${ph.label}` : w > 16 ? ph.icon : '';
+    if (label) svg.append(el('text', { x: x0 + w / 2, y: stripH / 2 + 4, fill: '#10131f', 'font-size': 11, 'font-weight': 700, 'text-anchor': 'middle' }, label));
+  }
+  // time ticks
+  const mins = Math.floor(plan.total / 60), step = Math.max(1, Math.ceil(mins / Math.max(3, Math.floor(W / 60))));
+  for (let m = 0; m <= mins; m += step) svg.append(el('text', { x: Math.min(W - 14, x(m * 60) + 2), y: H - 4, fill: '#ffffff99', 'font-size': 10 }, fmt(m * 60)));
+  // "you are here"
+  const head = el('rect', { x: 0, y: 0, width: 2.5, height: H - bottom, fill: '#fff', visibility: 'hidden' });
+  svg.append(head);
+  return {
+    setProgress(t) {
+      head.setAttribute('x', Math.min(W - 2.5, x(t)));
+      head.setAttribute('visibility', 'visible');
+      for (const r of svg.querySelectorAll('rect[data-index]')) {
+        const s = plan.segs[r.dataset.index];
+        r.setAttribute('opacity', t >= s.end ? 0.4 : t >= s.start ? 1 : 0.85);
+      }
+    },
+  };
+}

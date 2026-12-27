@@ -29,6 +29,16 @@
     label.sl input { grid-column: 1 / -1; width: 100%; accent-color: var(--yellow); }
     select { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
     .lvl { font-size: 22px; font-weight: 700; min-width: 2ch; text-align: center; }
+    .whud { display: grid; grid-template-columns: 1.5fr 0.7fr 1fr 1fr; gap: 6px; margin-bottom: 6px; }
+    .whud div { background: var(--bg); border-radius: 8px; padding: 4px 6px; text-align: center; overflow: hidden; }
+    .whud b { display: block; font-size: 15px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-variant-numeric: tabular-nums; }
+    .whud span { font-size: 10px; color: var(--dim); }
+    .wmap { width: 100%; height: 170px; display: block; margin-top: 6px; }
+    .sum { font-size: 12px; color: var(--dim); margin-top: 4px; }
+    .legend { font-size: 12px; color: var(--dim); margin-top: 8px; }
+    .legend summary { cursor: pointer; color: #7fd3ff; }
+    .rollbar { position: absolute; left: 20%; right: 20%; bottom: 40px; height: 6px; background: #0006; border-radius: 3px; overflow: hidden; pointer-events: none; }
+    .rollbar i { display: block; height: 100%; width: 0; background: var(--yellow); }
     .log { font-family: ui-monospace, monospace; font-size: 11px; color: var(--dim); white-space: pre-wrap; max-height: 140px; overflow: auto; }
   </style>
 </head>
@@ -42,6 +52,26 @@
     <span id="l-status" class="raw"></span>
   </div>
 
+  <div class="card" id="workout">
+    <h2>Workout flight plan</h2>
+    <div id="w-pick" class="row"><select id="w-circuit"></select><select id="w-diff"></select>
+      <label class="row" style="gap:4px"><input type="checkbox" id="w-voice"> Voice</label></div>
+    <div id="w-hud" class="whud" hidden>
+      <div><b id="w-phase">–</b><span>NOW</span></div>
+      <div><b id="w-lvl">–</b><span>LEVEL</span></div>
+      <div><b id="w-left">–</b><span>LEFT IN PART</span></div>
+      <div><b id="w-total">–</b><span>WORKOUT LEFT</span></div>
+    </div>
+    <svg id="wmap" class="wmap"></svg>
+    <div id="w-sum" class="sum"></div>
+    <div class="row" style="margin-top:8px"><button id="w-go" class="primary">Fly this workout</button><button id="w-stop" hidden>Stop</button></div>
+    <details class="legend"><summary>How to read the map</summary>
+      Bars = resistance level over time (blue warm-up, orange work, green recovery, purple cool-down).
+      Top strip = what the plane does: 🛫 take-off, ↗ climb (level goes up), → cruise, ↘ descent (level goes down), 〰 glide (recovery), 🛬 landing (cool-down).
+      Your speed still sets your height: keep your pace when the resistance rises and you keep flying high.
+    </details>
+  </div>
+
   <div class="stage">
     <canvas id="c"></canvas>
     <div class="hud">
@@ -50,6 +80,7 @@
       <div><b id="v-cad">–</b><span>CADENCE</span></div>
     </div>
     <div id="v-state" class="state">ON THE RUNWAY</div>
+    <div class="rollbar"><i id="roll"></i></div>
   </div>
   <div id="raw" class="raw">No machine data yet.</div>
 
@@ -59,13 +90,14 @@
   </div>
 
   <div class="card">
-    <h2>Altitude = machine speed</h2>
+    <h2>Take-off &amp; altitude</h2>
     <div class="row">Driven by <select id="src">
       <option value="speedKmh">Speed (km/h)</option>
       <option value="cadence">Cadence</option>
       <option value="powerW">Watts</option>
     </select></div>
-    <label class="sl"><span>Take off at</span><b id="to-v"></b><input id="to" type="range" min="0.2" max="10" step="0.1"></label>
+    <label class="sl"><span>Lift-off speed (the runway roll builds up to this)</span><b id="vr-v"></b><input id="vr" type="range" min="1" max="10" step="0.5"></label>
+    <label class="sl"><span>Stay airborne above</span><b id="to-v"></b><input id="to" type="range" min="0.2" max="10" step="0.1"></label>
     <label class="sl"><span>Full altitude at</span><b id="full-v"></b><input id="full" type="range" min="2" max="40" step="0.5"></label>
     <label class="sl"><span>Full altitude (m)</span><b id="maxalt-v"></b><input id="maxalt" type="range" min="20" max="300" step="10"></label>
     <label class="sl"><span>Smoothness (higher = calmer, slower to react)</span><b id="smooth-v"></b><input id="smooth" type="range" min="0.4" max="3" step="0.1"></label>
@@ -79,6 +111,6 @@
 
   <div class="card"><h2>Log</h2><div id="log" class="log"></div></div>
 </div>
-<script type="module" src="lab.js?v=53"></script>
+<script type="module" src="lab.js?v=55"></script>
 </body>
 </html>

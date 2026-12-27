@@ -61,3 +61,64 @@ export class FlightModel {
     return this;
   }
 }
+
+/**
+ * A plane that takes off like a real one: it sits on the runway, rolls and
+ * picks up speed gradually (limited acceleration, whatever the pedals do),
+ * rotates (nose up) once it reaches lift-off speed, lifts off and climbs out.
+ * In the air the FlightModel above does the height; if you slow down below
+ * flying speed it glides down and lands, then rolls to a stop.
+ *
+ * step(dt, { speed: target forward speed from the machine (u/s), alt: wanted height (m) })
+ * → list of events: 'roll' | 'rotate' | 'liftoff' | 'touchdown' | 'stopped'
+ */
+export class Aircraft {
+  constructor({ vr = 27, rollAccel = 4.5, brake = 9, rotateS = 1.2, rotatePitch = 0.17, climbOutM = 18, climbOutS = 5, flight } = {}) {
+    Object.assign(this, { vr, rollAccel, brake, rotateS, rotatePitch, climbOutM, climbOutS });
+    this.flight = flight ?? new FlightModel({ maxClimb: 12 });   // a gentler climb-out than the raw model
+    this.state = 'parked';      // parked → rolling → rotating → airborne → (touchdown) rolling
+    this.speed = 0;             // forward speed, game units/s
+    this.rot = 0;               // rotation progress, s
+    this.airT = 0;              // seconds since lift-off
+    this.pitch = 0;
+  }
+
+  get alt() { return this.flight.alt; }
+  get onGround() { return this.state !== 'airborne'; }
+
+  step(dt, { speed = 0, alt = 0 } = {}) {
+    const ev = [];
+    if (this.onGround) {
+      // runway: speed builds slowly (and eases in near your pace), brakes harder
+      const d = speed - this.speed;
+      this.speed += d > 0 ? Math.min(d, Math.min(this.rollAccel, 0.6 + d * 0.35) * dt) : Math.max(d, -this.brake * dt);
+      if (this.speed < 0.3 && speed < 0.3) { this.speed = Math.max(0, this.speed); if (this.state !== 'parked') { this.state = 'parked'; ev.push('stopped'); } }
+      else if (this.state === 'parked') { this.state = 'rolling'; ev.push('roll'); }
+      const canFly = this.speed >= this.vr && alt > 0;
+      if (canFly) {
+        if (this.state !== 'rotating') { this.state = 'rotating'; ev.push('rotate'); }
+        this.rot = Math.min(this.rotateS, this.rot + dt);
+      } else {
+        if (this.state === 'rotating') this.state = 'rolling';
+        this.rot = Math.max(0, this.rot - dt * 2);
+      }
+      this.pitch = (this.rot / this.rotateS) * this.rotatePitch;
+      this.flight.alt = 0; this.flight.vy = 0; this.flight.pitch = this.pitch;
+      if (this.rot >= this.rotateS) {
+        this.state = 'airborne'; this.airT = 0; this.flight.vy = 3; ev.push('liftoff');
+      }
+      return ev;
+    }
+    // airborne: speed follows smoothly; below flying speed you glide down
+    this.airT += dt;
+    this.speed += (speed - this.speed) * Math.min(1, dt * 0.8);
+    let target = this.speed < this.vr * 0.8 ? 0 : alt;
+    if (this.airT < this.climbOutS && this.speed >= this.vr * 0.8) target = Math.max(target, this.climbOutM);   // climb-out
+    this.flight.step(target, dt, Math.max(6, this.speed));
+    this.pitch = this.flight.pitch;
+    if (this.flight.alt <= 0 && this.airT > 1) {
+      this.state = 'rolling'; this.rot = 0; ev.push('touchdown');
+    }
+    return ev;
+  }
+}

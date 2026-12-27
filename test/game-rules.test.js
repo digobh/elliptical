@@ -213,7 +213,7 @@ import { missionPlan, takeoffLevel } from '../game/plan.js';
 import { CIRCUITS } from '../src/workout/circuits.js';
 import { pctToLevel } from '../src/workout/circuits.js';
 
-test('mission plan: ridges at every climb, stations at recoveries, take-off boost to level 6', () => {
+test('mission plan: ridges at every climb, stations at recoveries, no take-off boost (warm-up level from the start)', () => {
   const r16 = { min: 1, max: 16, step: 1 };
   const pyr = CIRCUITS.find((c) => c.id === 'pyramid');
   const levels = pyr.segments.map((s) => pctToLevel(s.pct, { ...r16, max: 10 }));
@@ -221,8 +221,7 @@ test('mission plan: ridges at every climb, stations at recoveries, take-off boos
   assert.equal(takeoffLevel(r16), 6);
   const climbs = levels.filter((l, i) => i > 0 && l > levels[i - 1] && (pyr.segments[i].kind ?? 'work') === 'work').length;
   assert.equal(plan.ridges.filter((r) => r.boundary).length, climbs);
-  assert.equal(plan.resistance[0][1], 6);                       // take-off effort
-  assert.ok(plan.resistance.some(([t, l]) => t > 20 && l < 6));  // then gliding
+  assert.equal(plan.resistance[0][1], levels[0]);               // take-off at the warm-up level
   const hiit = CIRCUITS.find((c) => c.id === 'hiit-30-30');
   const hp = missionPlan(hiit, hiit.segments.map((s) => pctToLevel(s.pct, { ...r16, max: 10 })), r16, 10);
   assert.equal(hp.stations.length, 10);                         // ten recoveries
