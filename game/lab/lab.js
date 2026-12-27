@@ -3,20 +3,22 @@
 //   below "take off at" → on the runway; at "full altitude at" → max height.
 // Everything is shown on screen so the real machine data can be checked.
 
-import { pickAndConnect } from '../../src/ble/connect.js?v=55';
-import { SimulatedMachine } from '../../src/ble/simulator.js?v=55';
-import { describeError } from '../../src/errors.js?v=55';
-import { THREE, PAL } from '../assets/kit.js?v=55';
-import { AIRCRAFT } from '../assets/aircraft.js?v=55';
-import { SignalFilter, Aircraft } from './flight-model.js?v=55';
-import { flightPlan, PHASES } from './flight-plan.js?v=55';
-import { renderWorkoutMap } from './workout-map.js?v=55';
-import { Callouts } from './callouts.js?v=55';
-import { CIRCUITS, pctToLevel } from '../../src/workout/circuits.js?v=55';
-import { WorkoutEngine } from '../../src/workout/engine.js?v=55';
-import { DIFFICULTIES, ceilingFor, applyDifficulty } from '../../src/workout/difficulty.js?v=55';
-import { Voice } from '../../src/ui/voice.js?v=55';
-import { VALLEY } from '../assets/valley.js?v=55';
+import { pickAndConnect } from '../../src/ble/connect.js?v=57';
+import { SimulatedMachine } from '../../src/ble/simulator.js?v=57';
+import { describeError } from '../../src/errors.js?v=57';
+import { THREE, PAL } from '../assets/kit.js?v=57';
+import { AIRCRAFT } from '../assets/aircraft.js?v=57';
+import { SignalFilter, Aircraft } from './flight-model.js?v=57';
+import { flightPlan, PHASES } from './flight-plan.js?v=57';
+import { renderWorkoutMap } from './workout-map.js?v=57';
+import { Callouts } from './callouts.js?v=57';
+import { hazardsFor, bandFor, HazardMonitor } from './hazards.js?v=57';
+import { jitter } from '../assets/kit.js?v=57';
+import { CIRCUITS, pctToLevel } from '../../src/workout/circuits.js?v=57';
+import { WorkoutEngine } from '../../src/workout/engine.js?v=57';
+import { DIFFICULTIES, ceilingFor, applyDifficulty } from '../../src/workout/difficulty.js?v=57';
+import { Voice } from '../../src/ui/voice.js?v=57';
+import { VALLEY } from '../assets/valley.js?v=57';
 
 const $ = (id) => document.getElementById(id);
 const log = (m) => { $('log').textContent = `${new Date().toLocaleTimeString()} ${m}\n${$('log').textContent}`.slice(0, 5000); };
@@ -112,6 +114,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;      // lets us brighten the
 renderer.toneMappingExposure = 0.9;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(PAL.sky);
+const SKY = new THREE.Color(PAL.sky), CAVE_COL = new THREE.Color(0x2a2236);
+let caveDark = 0;
 scene.fog = new THREE.Fog(PAL.sky, 150, 520);
 const camera = new THREE.PerspectiveCamera(60, 1, 0.5, 1500);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a5a, 1.15));
@@ -190,10 +194,11 @@ scene.add(streaks);
 const seeds = Array.from({ length: streakN }, () => ({ x: (Math.random() - 0.5) * 50, y: (Math.random() - 0.3) * 24, z: Math.random() * 120 }));
 
 // the plane + its shadow
-const jetA = byId(AIRCRAFT, 'hero-jet');
+const jetA = byId(AIRCRAFT, 'star-runner');
 const jet = jetA.build();
 // (asset nose points to −z, and we fly towards −z)
 scene.add(jet);
+const headlight = new THREE.PointLight(0x9ff4ff, 0, 90, 1.2); scene.add(headlight);
 const shadow = new THREE.Mesh(new THREE.CircleGeometry(3, 14), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.4, depthWrite: false }));
 shadow.rotation.x = -Math.PI / 2; scene.add(shadow);
 
@@ -219,19 +224,24 @@ function frame(now) {
   const wantAlt = v != null && v >= cfg.to ? MIN_CRUISE + alt * (cfg.maxalt - MIN_CRUISE) : 0;
   for (const e of plane.step(dt, { speed: kmh * KMH_U, alt: wantAlt })) onFlightEvent(e);
   wantAltNow = wantAlt;
+  const hz = updateHazards(dt, t, kmh);
   speedU = plane.speed;
   z -= speedU * dt;
   altY = GROUND_Y + plane.alt;
   // the faster, the brighter and the wider the view; flame follows the speed
-  renderer.toneMappingExposure += (0.8 + speedFrac * 0.65 - renderer.toneMappingExposure) * Math.min(1, dt * 2);
+  const dark = hz.inCave ? 1 : 0;
+  caveDark += (dark - caveDark) * Math.min(1, dt * 1.5);
+  scene.background.copy(SKY).lerp(CAVE_COL, caveDark); scene.fog.color.copy(scene.background);
+  renderer.toneMappingExposure += ((0.8 + speedFrac * 0.65) * (1 - caveDark * 0.1) - renderer.toneMappingExposure) * Math.min(1, dt * 2);
   const fov = 58 + speedFrac * 22;
   if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 2); camera.updateProjectionMatrix(); }
   jet.userData.throttle = kmh > 0.3 ? speedFrac : 0;
   const onGround = plane.onGround;
   jet.position.set(0, altY, z);
+  headlight.position.set(0, altY + 4, z - 14); headlight.intensity = caveDark * 260;
   jet.userData.pitch = plane.pitch;
   jet.userData.grounded = onGround;
-  jetA.animate(jet, t, dt, 'fly');
+  jetA.animate(jet, t, dt, monitor.exploding > 0 ? 'explode' : monitor.shield > 0 ? 'hit' : 'fly');
   jet.userData.flame.visible = kmh > 0.3 || speedU > 0.5;
   jet.userData.core.visible = kmh > 0.3 || speedU > 0.5;
   shadow.position.set(0, 0.1, z + 1);
@@ -256,6 +266,7 @@ function frame(now) {
 
   // chase camera, rising with the plane
   camY += (altY + 7 - camY) * Math.min(1, dt * 2);
+  if (ceilingY != null) camY = Math.min(camY, ceilingY);
   camera.position.set(0, camY, z + 22);
   camera.lookAt(0, altY * 0.85 + 1, z - 30);
   renderer.render(scene, camera);
@@ -273,6 +284,8 @@ function frame(now) {
     : wantAlt === 0 ? 'TOO SLOW – GLIDING DOWN'
     : plane.alt < wantAlt - 6 ? 'CLIMBING' : plane.alt > wantAlt + 6 ? 'DESCENDING'
     : alt >= 0.99 ? 'FULL ALTITUDE' : 'FLYING';
+  if (hz.status) $('v-state').textContent = hz.status;
+  $('v-state').classList.toggle('warn', !!hz.warn);
   $('roll').style.width = `${onGround ? Math.min(100, (plane.speed / plane.vr) * 100) : 0}%`;
   $('roll').parentElement.hidden = !onGround || !fresh;
   if (workout) updateWorkoutHud();
@@ -318,8 +331,9 @@ function renderPreview() {
   if (workout) return;
   preview = buildWorkout();
   const p = preview.plan;
-  preview.map = renderWorkoutMap($('wmap'), p, { maxLevel: preview.range.max });
-  $('w-sum').textContent = `${fmtT(p.total)} · ${DIFFICULTIES[cfg.diff].label} · levels ${p.minLevel}–${p.maxLevel} · ${p.climbs} climbs · ${p.glides} glides`;
+  preview.map = renderWorkoutMap($('wmap'), p, { maxLevel: preview.range.max, hazards: hazardsFor(p) });
+  const hz = hazardsFor(p);
+  $('w-sum').textContent = `${fmtT(p.total)} · ${DIFFICULTIES[cfg.diff].label} · levels ${p.minLevel}–${p.maxLevel} · ${hz.filter((h) => h.type === 'canyon').length} canyons · ${hz.filter((h) => h.type === 'cave').length} caves · ${p.glides} glides`;
 }
 $('w-circuit').replaceChildren(...CIRCUITS.map((c) => Object.assign(document.createElement('option'), { value: c.id, textContent: c.name })));
 $('w-circuit').value = cfg.circuit;
@@ -329,7 +343,7 @@ $('w-circuit').onchange = (e) => { cfg.circuit = e.target.value; save(); renderP
 $('w-diff').onchange = (e) => { cfg.diff = e.target.value; save(); renderPreview(); };
 $('w-voice').checked = cfg.voice;
 $('w-voice').onchange = (e) => { cfg.voice = e.target.checked; save(); if (!cfg.voice) speechSynthesis?.cancel?.(); };
-window.addEventListener('resize', () => { if (workout) workout.map = renderWorkoutMap($('wmap'), workout.plan, { maxLevel: workout.range.max }); else renderPreview(); });
+window.addEventListener('resize', () => { if (workout) workout.map = renderWorkoutMap($('wmap'), workout.plan, { maxLevel: workout.range.max, hazards: workout.hazards }); else renderPreview(); });
 renderPreview();
 
 $('w-go').onclick = () => {
@@ -343,7 +357,8 @@ $('w-go').onclick = () => {
   const engine = new WorkoutEngine(machine);
   engine.load(w.circuit);
   engine.setCeiling(w.ceiling);
-  workout = { ...w, engine, finished: false, announced: -1, map: renderWorkoutMap($('wmap'), w.plan, { maxLevel: w.range.max }) };
+  workout = { ...w, engine, finished: false, announced: -1, hazards: hazardsFor(w.plan), map: null };
+  workout.map = renderWorkoutMap($('wmap'), w.plan, { maxLevel: w.range.max, hazards: workout.hazards });
   engine.addEventListener('segment', (e) => {
     const { index, level } = e.detail;
     level_ = level; $('r-lvl').textContent = level;
@@ -396,7 +411,7 @@ setInterval(() => {
     if (n) next = { index: i + 1, level: workout.engine.levelFor(i + 1), inS: n.start - workout.engine.elapsed, up: workout.engine.levelFor(i + 1) > workout.engine.levelFor(i) };
   }
   const line = callouts.tick({
-    t: performance.now() / 1000, running, airborne: !plane.onGround,
+    t: performance.now() / 1000, running, airborne: !plane.onGround, inHazard: !!monitor.band,
     sinking: !plane.onGround && plane.flight.vy < -1.5 && wantAltNow < plane.alt - 10,
     cruising: !plane.onGround && plane.alt > cfg.maxalt * 0.92,
     rollFrac: plane.onGround ? plane.speed / plane.vr : 0,
@@ -404,3 +419,139 @@ setInterval(() => {
   });
   speak(line);
 }, 1000);
+
+
+// ---------- canyons & caves ----------
+// Passages come from the workout (hard parts) or the "try" buttons. Their safe
+// height window is set 10 s ahead; rock chunks are built ahead of the ship at
+// the place it will be when the passage starts, and you're "inside" while a
+// chunk is under you.
+const monitor = new HazardMonitor();
+let freeHazards = [], freeT = 0, nextChunkZ = null;
+const chunks = [];
+const CH = 24, AHEAD = 380;
+const hazardClock = () => (workout ? workout.engine.elapsed : freeT);
+const activeHazards = () => (workout ? workout.hazards : freeHazards);
+const kmhFor = (a) => Math.round((cfg.to + ((a - MIN_CRUISE) / Math.max(1, cfg.maxalt - MIN_CRUISE)) * (cfg.full - cfg.to)) * 2) / 2;
+
+const rockGeos = [1, 2, 3, 4].map((seed) => jitter(new THREE.BoxGeometry(1, 1, 1, 2, 3, 2), 0.18, seed));
+const spikeGeo = jitter(new THREE.ConeGeometry(1, 1, 5), 0.15, 9);
+const crystalGeo = new THREE.OctahedronGeometry(1, 0);
+const M = {
+  canyon: new THREE.MeshLambertMaterial({ color: PAL.cliff, flatShading: true }),
+  canyonDark: new THREE.MeshLambertMaterial({ color: PAL.cliffDark, flatShading: true }),
+  cave: new THREE.MeshLambertMaterial({ color: 0x7a6a88, flatShading: true }),
+  caveDark: new THREE.MeshLambertMaterial({ color: 0x665a74, flatShading: true }),
+  low: new THREE.MeshBasicMaterial({ color: 0xff7a3d }),
+  high: new THREE.MeshBasicMaterial({ color: 0x39f3ff }),
+  crystal: new THREE.MeshLambertMaterial({ color: 0xb47cff, emissive: 0x5a20a0, flatShading: true }),
+};
+let chunkN = 0;
+function rock(mat, w, h, d, x, y, z) {
+  const m = new THREE.Mesh(rockGeos[chunkN++ % 4], mat); m.scale.set(w, h, d); m.position.set(x, y, z); return m;
+}
+function buildChunk(h, zFront) {
+  const g = new THREE.Group();
+  const cave = h.type === 'cave', W = cave ? 9 : 11, b = h.band;
+  const lo = GROUND_Y + b.lo, hi = cave ? GROUND_Y + b.hi : null;
+  const top = cave ? hi + 34 : Math.max(lo + 80, 110);
+  const wall = cave ? M.cave : M.canyon, dark = cave ? M.caveDark : M.canyonDark;
+  const wob = () => (Math.random() - 0.5) * 2;
+  for (const s of [-1, 1]) {
+    g.add(rock(chunkN % 2 ? wall : dark, 10, top, CH + 1, s * (W + 5 + wob() * 0.6), top / 2 - 1, 0));
+    g.add(rock(dark, 4, top * 0.6, CH * 0.6, s * (W + 1 + Math.random()), top * 0.3, wob() * 4));   // jutting buttress
+    // guide lights: orange = floor limit, cyan = ceiling limit
+    const l = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, CH * 0.7), M.low); l.position.set(s * (W - 0.2), lo, 0); g.add(l);
+    if (cave) { const u = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, CH * 0.7), M.high); u.position.set(s * (W - 0.2), hi, 0); g.add(u); }
+  }
+  // the rocky floor you mustn't sink into
+  g.add(rock(dark, 2 * W + 4, lo - 1.5, CH + 1, 0, (lo - 1.5) / 2 - 1, 0));
+  for (let i = 0; i < 4; i++) {
+    const sp = new THREE.Mesh(spikeGeo, wall); const hh = 2 + Math.random() * 4;
+    sp.scale.set(1.2 + Math.random(), hh, 1.2 + Math.random()); sp.position.set(wob() * (W - 2), lo - 1.5 + hh / 2 - 0.5, wob() * CH / 2); g.add(sp);
+  }
+  if (cave) {
+    // ceiling with stalactites and a few glowing crystals
+    g.add(rock(dark, 2 * W + 6, 34, CH + 1, 0, hi + 1.5 + 17, 0));
+    for (let i = 0; i < 4; i++) {
+      const st = new THREE.Mesh(spikeGeo, wall); const hh = 2 + Math.random() * 4;
+      st.scale.set(1 + Math.random(), -hh, 1 + Math.random()); st.position.set(wob() * (W - 2), hi + 1.5 - hh / 2 + 0.5, wob() * CH / 2); g.add(st);
+    }
+    for (let i = 0; i < 2; i++) { const c = new THREE.Mesh(crystalGeo, M.crystal); c.scale.set(0.6, 1.6, 0.6); c.position.set((i ? 1 : -1) * (W - 0.8), lo + Math.random() * (hi - lo), wob() * CH / 2); c.rotation.z = (i ? 1 : -1) * 0.5; g.add(c); }
+  }
+  g.position.z = zFront + CH / 2;
+  scene.add(g);
+  chunks.push({ g, z0: zFront, z1: zFront + CH, h });
+}
+
+function updateHazards(dt, t, kmh) {
+  if (machine && !workout) freeT += dt;
+  const clock = hazardClock(), list = activeHazards();
+  const unit = cfg.src === 'speedKmh' ? 'km/h' : cfg.src === 'cadence' ? 'spm' : 'W';
+  // 10 s ahead: set the window around the height you're flying at, announce it
+  for (const h of list) if (!h.band && clock >= h.start - 10 && clock < h.end) {
+    h.band = bandFor(h.type, plane.onGround ? cfg.maxalt * 0.5 : plane.alt, { difficulty: cfg.diff, minAlt: MIN_CRUISE, maxAlt: cfg.maxalt });
+    h.loK = kmhFor(h.band.lo); h.hiK = Number.isFinite(h.band.hi) ? kmhFor(h.band.hi) : null;
+    callouts.ahead(h.type, h.loK, h.hiK); speak(callouts.pop(t));
+  }
+  // build the passage ahead of the ship
+  if (nextChunkZ == null || nextChunkZ > z) nextChunkZ = z - 10;
+  const v = Math.max(plane.speed, 20);
+  while (z - nextChunkZ < AHEAD) {
+    const tAt = clock + (z - nextChunkZ) / v;
+    // a passage is built in one piece: once it has started, it continues until its end time, then never again
+    for (const x of list) if (x.building && tAt >= x.end) { x.building = false; x.built = true; }
+    const h = list.find((x) => x.band && !x.built && (x.building || (tAt >= x.start && tAt < x.end)));
+    if (h && (workout ? workout.engine.state === 'running' : true)) { h.building = true; buildChunk(h, nextChunkZ - CH); }
+    nextChunkZ -= CH;
+  }
+  for (let i = chunks.length - 1; i >= 0; i--) if (chunks[i].z0 > z + 40) { scene.remove(chunks[i].g); chunks.splice(i, 1); }
+  const inside = chunks.find((c) => z <= c.z1 && z > c.z0);
+  const band = inside ? inside.h.band : null;
+  if (band && !plane.onGround) {
+    // the rock is solid: you scrape along it instead of flying through
+    if (plane.flight.alt < band.lo - 3) { plane.flight.alt = band.lo - 3; plane.flight.vy = Math.max(0, plane.flight.vy); }
+    if (plane.flight.alt > band.hi + 3) { plane.flight.alt = band.hi + 3; plane.flight.vy = Math.min(0, plane.flight.vy); }
+  }
+  ceilingY = band && Number.isFinite(band.hi) ? GROUND_Y + band.hi : null;
+  for (const e of monitor.step(dt, { band, alt: plane.alt, moving: kmh > 0.5 && !plane.onGround })) {
+    if (e === 'respawn') { const a = monitor.respawnAlt(); if (a != null) { plane.flight.alt = a; plane.flight.vy = 0; } }
+    if (e === 'crash') { $('flash').classList.remove('on'); void $('flash').offsetWidth; $('flash').classList.add('on'); navigator.vibrate?.([150, 60, 150]); }
+    if (e === 'clean') continue;
+    callouts.hazard(e, (inside ?? lastInside)?.h.type ?? 'canyon', t, { clean: monitor.runCrashes === 0 });
+    speak(callouts.pop(t));
+  }
+  lastInside = inside ?? lastInside;
+  // HUD: window gauge + status text
+  const next = list.find((x) => x.band && clock < x.end);
+  const showH = inside?.h ?? next;
+  $('gauge').hidden = !showH;
+  if (showH) {
+    const pct = (a) => `${Math.max(0, Math.min(100, (a / cfg.maxalt) * 100))}%`;
+    const b = showH.band;
+    $('g-band').style.bottom = pct(b.lo); $('g-band').style.top = Number.isFinite(b.hi) ? `${100 - Math.min(100, (b.hi / cfg.maxalt) * 100)}%` : '0';
+    $('g-band').classList.toggle('cave', showH.type === 'cave');
+    $('g-me').style.bottom = pct(plane.alt);
+    $('g-me').classList.toggle('out', !!band && monitor.status !== 'ok');
+  }
+  $('score').textContent = monitor.crashes || monitor.cleared ? `passages ${monitor.cleared} · crashes ${monitor.crashes}` : '';
+  const win = (h) => (h.hiK != null ? `${h.loK}–${h.hiK} ${unit}` : `ABOVE ${h.loK} ${unit}`);
+  if (monitor.exploding > 0) return { status: 'CRASHED!', warn: true, inCave: inside?.h.type === 'cave' };
+  if (inside) {
+    const name = inside.h.type.toUpperCase();
+    const st = monitor.status === 'low' ? 'TOO LOW – SPEED UP!' : monitor.status === 'high' ? 'TOO FAST – EASE OFF!' : `${name} · KEEP ${win(inside.h)}`;
+    return { status: st, warn: monitor.status === 'low' || monitor.status === 'high', inCave: inside.h.type === 'cave' };
+  }
+  if (next && next.start > clock) return { status: `${next.type.toUpperCase()} IN ${Math.ceil(next.start - clock)}s · KEEP ${win(next)}`, warn: false, inCave: false };
+  return { status: null, inCave: false };
+}
+let lastInside = null, ceilingY = null;
+const tryHazard = (type) => {
+  if (!machine) { $('v-state').textContent = 'CONNECT FIRST'; return; }
+  if (workout) return;
+  const start = freeT + 12;
+  freeHazards = freeHazards.filter((h) => h.end > freeT).concat({ type, start, end: start + 40, band: null });
+};
+$('try-canyon').onclick = () => tryHazard('canyon');
+$('try-cave').onclick = () => tryHazard('cave');
+window.__lab = { monitor, plane, jet };   // for debugging in the browser console

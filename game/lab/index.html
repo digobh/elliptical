@@ -39,6 +39,17 @@
     .legend summary { cursor: pointer; color: #7fd3ff; }
     .rollbar { position: absolute; left: 20%; right: 20%; bottom: 40px; height: 6px; background: #0006; border-radius: 3px; overflow: hidden; pointer-events: none; }
     .rollbar i { display: block; height: 100%; width: 0; background: var(--yellow); }
+    .gauge { position: absolute; right: 10px; top: 96px; bottom: 60px; width: 16px; background: #0007; border-radius: 8px; pointer-events: none; }
+    .gauge i { position: absolute; left: 0; right: 0; background: #ff9a3d99; border: 2px solid #ff9a3d; border-radius: 6px; }
+    .gauge i.cave { background: #39f3ff55; border-color: #39f3ff; }
+    .gauge b { position: absolute; left: -7px; width: 0; height: 0; border: 8px solid transparent; border-left: 12px solid #fff; transform: translateY(50%); }
+    .gauge b.out { border-left-color: var(--red); }
+    .state.warn { color: var(--red); animation: blink .4s steps(2) infinite; }
+    @keyframes blink { 50% { opacity: .35; } }
+    .flash { position: absolute; inset: 0; border-radius: 12px; background: #ff3b2f; opacity: 0; pointer-events: none; }
+    .flash.on { animation: flash .7s ease-out; }
+    @keyframes flash { 0% { opacity: .7; } 100% { opacity: 0; } }
+    .score { position: absolute; left: 10px; bottom: 56px; font-size: 12px; font-weight: 700; text-shadow: 0 1px 3px #000; pointer-events: none; }
     .log { font-family: ui-monospace, monospace; font-size: 11px; color: var(--dim); white-space: pre-wrap; max-height: 140px; overflow: auto; }
   </style>
 </head>
@@ -68,6 +79,7 @@
     <details class="legend"><summary>How to read the map</summary>
       Bars = resistance level over time (blue warm-up, orange work, green recovery, purple cool-down).
       Top strip = what the plane does: 🛫 take-off, ↗ climb (level goes up), → cruise, ↘ descent (level goes down), 〰 glide (recovery), 🛬 landing (cool-down).
+      Second row = passages: <b style="color:#c0703a">canyon</b> (keep ABOVE a speed or you sink into the rocks) and <b style="color:#9b7bff">cave</b> (keep INSIDE a speed window: too slow hits the floor, too fast the ceiling).
       Your speed still sets your height: keep your pace when the resistance rises and you keep flying high.
     </details>
   </div>
@@ -81,6 +93,9 @@
     </div>
     <div id="v-state" class="state">ON THE RUNWAY</div>
     <div class="rollbar"><i id="roll"></i></div>
+    <div id="gauge" class="gauge" hidden><i id="g-band"></i><b id="g-me"></b></div>
+    <div id="flash" class="flash"></div>
+    <div id="score" class="score"></div>
   </div>
   <div id="raw" class="raw">No machine data yet.</div>
 
@@ -104,6 +119,12 @@
   </div>
 
   <div class="card">
+    <h2>Canyons &amp; caves (free flight)</h2>
+    <div class="row"><button id="try-canyon">Try a canyon</button><button id="try-cave">Try a cave</button></div>
+    <div class="sum">Starts 12 s after you tap, lasts 40 s. Your safe window is set 10 s before, around the height you're flying at – then hold your pace. In a workout they come from the hard parts automatically.</div>
+  </div>
+
+  <div class="card">
     <h2>Resistance</h2>
     <div class="row"><button id="r-minus">−</button><span id="r-lvl" class="lvl">–</span><button id="r-plus">+</button>
       <span class="raw" id="r-note" style="margin:0"></span></div>
@@ -111,6 +132,6 @@
 
   <div class="card"><h2>Log</h2><div id="log" class="log"></div></div>
 </div>
-<script type="module" src="lab.js?v=55"></script>
+<script type="module" src="lab.js?v=57"></script>
 </body>
 </html>

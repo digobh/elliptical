@@ -1,7 +1,7 @@
 // Aircraft: hero jet, pursuer drone, Valley Run enemies. Nose points to −z.
 // Each asset: build() → THREE.Group; animate(obj, t, dt, state); states: names the viewer can trigger.
 
-import { THREE, PAL, part, slab, jitter, mat } from './kit.js?v=55';
+import { THREE, PAL, part, slab, jitter, mat } from './kit.js?v=57';
 
 // ---------------------------------------------------------------- hero jet
 function buildJet() {
@@ -46,7 +46,14 @@ function animateJet(g, t, dt, state) {
   flame.position.z = 3.05 + 0.5 * f;
   core.position.z = 2.9 + 0.35 * f;
   // colour: deep orange when slow → yellow-white when fast
-  if (g.userData.lastTh == null || Math.abs(g.userData.lastTh - th) > 0.02) {
+  if (g.userData.plasma) {
+    flame.position.z = 2.95 + 0.5 * f; core.position.z = 2.8 + 0.35 * f;
+    if (g.userData.lastTh == null || Math.abs(g.userData.lastTh - th) > 0.02) {
+      g.userData.lastTh = th;   // cyan → blue-white plasma
+      const fm = mat(new THREE.Color(0x1fb8ff).lerp(new THREE.Color(0xb8f6ff), th).getHex(), { emissive: new THREE.Color(0x0a7cff).lerp(new THREE.Color(0x9ff4ff), th).getHex() });
+      flame.children.forEach((c) => { c.material = fm; });
+    }
+  } else if (g.userData.lastTh == null || Math.abs(g.userData.lastTh - th) > 0.02) {
     g.userData.lastTh = th;
     flame.material = mat(new THREE.Color(0xff6a1a).lerp(new THREE.Color(0xffd23f), th).getHex(), { emissive: new THREE.Color(0xff5a00).lerp(new THREE.Color(0xffe680), th).getHex() });
     core.material = mat(new THREE.Color(0xffd23f).lerp(new THREE.Color(0xffffff), th).getHex(), { emissive: new THREE.Color(0xffc040).lerp(new THREE.Color(0xffffff), th).getHex() });
@@ -58,6 +65,42 @@ function animateJet(g, t, dt, state) {
   const hit = state === 'hit' && Math.floor(t * 10) % 2;
   body.children.forEach((m) => { if (m.material?.emissive && m !== flame && m !== core) m.material = hit ? mat(PAL.red, { emissive: 0x661100 }) : m.userData.orig ?? (m.userData.orig = m.material); });
   explode(g, t, dt, state);
+}
+
+
+// ---------------------------------------------------------------- sci-fi star runner (hero)
+// Arrow hull in gunmetal and white, forward-raked wings with neon edges, two
+// engine pods with cyan plasma that grows and whitens with your speed.
+function buildShip() {
+  const g = new THREE.Group();
+  const body = new THREE.Group();
+  g.add(body);
+  const NEON = 0x39f3ff;
+  // hull: a long faceted arrow (4-sided cones back to back)
+  body.add(part(new THREE.ConeGeometry(0.75, 4.2, 4), PAL.white, { rot: [-Math.PI / 2, Math.PI / 4, 0], pos: [0, 0, -1.6], scale: [1.25, 1, 0.6] }));
+  body.add(part(new THREE.CylinderGeometry(0.75, 0.6, 2.2, 4), 0x3a4150, { rot: [Math.PI / 2, Math.PI / 4, 0], pos: [0, 0, 1.55], scale: [1.25, 1, 0.6] }));
+  // spine and cockpit
+  body.add(part(new THREE.BoxGeometry(0.28, 0.35, 3.2), 0x3a4150, { pos: [0, 0.38, 0.4] }));
+  body.add(part(new THREE.OctahedronGeometry(0.5, 0), 0xff8a3d, { pos: [0, 0.38, -1.2], scale: [0.7, 0.55, 1.9], opts: { emissive: 0x5a2000 } }));
+  for (const s of [-1, 1]) {
+    // forward-raked wing with a neon leading strip and a tip fin
+    body.add(slab([[s * 0.5, -0.4], [s * 3.4, 1.6], [s * 3.4, 2.2], [s * 0.5, 1.6]], 0.12, PAL.white, { rot: [Math.PI / 2, 0, 0], pos: [0, -0.05, 0] }));
+    body.add(part(new THREE.BoxGeometry(0.12, 0.08, 2.4), NEON, { rot: [0, s * -0.6, 0], pos: [s * 1.95, 0.05, 0.62], opts: { emissive: NEON } }));
+    body.add(slab([[0, 0], [0.9, 0], [1.1, 0.9], [0.6, 0.9]], 0.08, 0x3a4150, { rot: [0, Math.PI / 2, 0], pos: [s * 3.35, 0.05, 2.2] }));
+    // engine pods
+    body.add(part(new THREE.CylinderGeometry(0.42, 0.5, 2.4, 6), 0x2b3140, { rot: [Math.PI / 2, 0, 0], pos: [s * 1.05, -0.15, 1.3] }));
+    body.add(part(new THREE.TorusGeometry(0.42, 0.08, 4, 6), NEON, { pos: [s * 1.05, -0.15, 2.5], opts: { emissive: NEON } }));
+  }
+  // plasma exhaust: two cones per layer, grouped so the game can scale them like one flame
+  const flame = new THREE.Group(), core = new THREE.Group();
+  for (const s of [-1, 1]) {
+    flame.add(part(new THREE.ConeGeometry(0.36, 1.4, 6), NEON, { rot: [Math.PI / 2, 0, 0], pos: [s * 1.05, -0.15, 0], opts: { emissive: NEON } }));
+    core.add(part(new THREE.ConeGeometry(0.18, 0.9, 6), 0xffffff, { rot: [Math.PI / 2, 0, 0], pos: [s * 1.05, -0.15, 0], opts: { emissive: 0xffffff } }));
+  }
+  flame.position.z = 3.2; core.position.z = 3.0;
+  body.add(flame, core);
+  g.userData = { body, flame, core, plasma: true, parts: [...body.children] };
+  return g;
 }
 
 // Parts fly apart and fall (shared by every aircraft); reset when leaving the state.
@@ -175,6 +218,7 @@ function animateBalloon(g, t, dt, state) {
 }
 
 export const AIRCRAFT = [
+  { id: 'star-runner', name: 'Star runner (sci-fi hero)', category: 'Hero', build: buildShip, animate: animateJet, states: ['fly', 'boost', 'bank', 'climb', 'dive', 'hit', 'explode'], size: 7 },
   { id: 'hero-jet', name: 'Hero jet', category: 'Hero', build: buildJet, animate: animateJet, states: ['fly', 'boost', 'bank', 'climb', 'dive', 'hit', 'explode'], size: 7 },
   { id: 'drone', name: 'Pursuer drone', category: 'Hero', build: buildDrone, animate: animateDrone, states: ['hover', 'alert', 'explode'], size: 5 },
   { id: 'hornet', name: 'Hornet drone', category: 'Enemies (Valley)', build: buildHornet, animate: animateHornet, states: ['fly', 'explode'], size: 3 },

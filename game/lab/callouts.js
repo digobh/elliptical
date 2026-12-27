@@ -6,7 +6,7 @@
 // 10-second warning before resistance goes up, then altitude feedback, then a
 // motivation line every minute or so. Never two lines within a few seconds.
 
-import { spokenDuration } from '../../src/ui/voice.js?v=55';
+import { spokenDuration } from '../../src/ui/voice.js?v=57';
 
 export const LINES = {
   ready: ['Engines on. Start pedalling and build up speed down the runway.'],
@@ -27,6 +27,16 @@ export const LINES = {
     glide: (l, d) => [`Recovery. Level ${l}. Glide and breathe.`, `Nice work. Ease off to level ${l} and glide for ${d}.`, `Rest time. Level ${l}. Let the plane glide.`],
     landing: (l, d) => ['Cool-down. Time to bring her home.', `Cool-down at level ${l}. Let's head back to the runway.`],
   },
+  ahead: {
+    canyon: (lo) => [`Canyon in ten seconds! Keep above ${lo} kilometres an hour.`, `Canyon ahead. Don't drop below ${lo}.`],
+    cave: (lo, hi) => [`Cave ahead! Keep between ${lo} and ${hi} kilometres an hour.`, `Cave in ten seconds. Speed window ${lo} to ${hi}. Steady!`],
+  },
+  enter: { canyon: ['Into the canyon. Hold it steady.', 'Canyon run. Keep that speed up.'], cave: ['Entering the cave. Nice and steady.', "We're in the cave. Hold your window."] },
+  low: ['Pull up! More speed!', 'Too low! Push!', 'Speed up, speed up!'],
+  high: ['Too fast! Ease off!', 'Watch the ceiling! Back off a little.'],
+  crash: ["Crashed! Shake it off, hold your pace.", 'Ouch! Back in, find your speed.'],
+  clean: ['Clean run! Brilliant flying.', 'Not a scratch. Superb!', "Through without a scratch. You're a natural."],
+  cleared: ["We're out. Smoother next time.", 'Made it through.'],
   halfway: ['Halfway through the flight. Keep going.', "We're halfway there, captain."],
   lastOne: ['Last leg of the flight. Give it everything.'],
   finished: ["That's the workout done! Ease off and bring her in to land.", 'Workout complete! Slow down and let her land.'],
@@ -85,6 +95,17 @@ export class Callouts {
     if (isLast && seg.phase !== 'landing') this._say('lastOne', LINES.lastOne, 2);
   }
 
+  /** A canyon/cave is 10 s away; lo/hi in km/h (hi null for a canyon). */
+  ahead(type, lo, hi) { this._say(`ahead-${type}`, LINES.ahead[type](lo, hi), 2); }
+
+  /** Passage events from HazardMonitor.step. */
+  hazard(e, type, t, { clean = false } = {}) {
+    if (e === 'enter') this._say(`enter-${type}`, LINES.enter[type], 2);
+    if ((e === 'low' || e === 'high') && t - (this.warnAt ?? -Infinity) > 4) { this.warnAt = t; this._say(e, LINES[e], 3); }
+    if (e === 'crash') { this.queue = this.queue.filter((q) => q.key !== 'low' && q.key !== 'high'); this._say('crash', LINES.crash, 3); }
+    if (e === 'clear') this._say(clean ? 'clean' : 'cleared', clean ? LINES.clean : LINES.cleared, 2);
+  }
+
   finished() { this._say('finished', LINES.finished, 3); }
 
   /**
@@ -101,7 +122,7 @@ export class Callouts {
     if (!s.airborne && s.rollFrac > 0.6 && s.rollFrac < 1 && !this.said.has('rolling')) { this.said.add('rolling'); this._say('rolling', LINES.rolling, 2); }
     if (s.airborne && s.cruising && !this.said.has('cruise')) { this.said.add('cruise'); this._say('cruising', LINES.cruising, 1); }
     // altitude feedback: losing height because the pace dropped
-    this.sinkFor = s.airborne && s.sinking ? this.sinkFor + 1 : 0;
+    this.sinkFor = s.airborne && s.sinking && !s.inHazard ? this.sinkFor + 1 : 0;
     if (this.sinkFor >= this.sinkAfterS && s.t - this.sinkSaidAt >= this.sinkRepeatS) {
       this.sinkSaidAt = s.t; this.sinking = true; this._say('sinking', LINES.sinking, 1);
     } else if (this.sinking && s.airborne && !s.sinking) {

@@ -82,3 +82,55 @@ test('callouts: a motivation line roughly every minute while flying', () => {
   for (let t = 0; t < 600; t++) if (c.tick({ t, running: true, airborne: true, t0: t, total: 10000 })) n++;
   assert.ok(n >= 6 && n <= 11, `${n} lines in 10 minutes`);
 });
+
+import { featureFor, hazardsFor, bandFor, HazardMonitor } from '../game/lab/hazards.js';
+
+test('hazards: hardest work becomes caves, other work canyons, rests stay open', () => {
+  const r = { min: 1, max: 16, step: 1 };
+  const hiit = CIRCUITS.find((c) => c.id === 'hiit-30-30');
+  const p = flightPlan(hiit, hiit.segments.map((s) => pctToLevel(s.pct, { ...r, max: 10 })));
+  const hz = hazardsFor(p);
+  assert.equal(hz.length, 10);
+  assert.ok(hz.every((h) => h.type === 'cave'));
+  assert.equal(featureFor(p.segs[0], p), 'open');
+  const hills = CIRCUITS.find((c) => c.id === 'rolling-hills');
+  const hp = flightPlan(hills, hills.segments.map((s) => pctToLevel(s.pct, { ...r, max: 10 })));
+  const types = hazardsFor(hp).map((h) => h.type);
+  assert.ok(types.includes('canyon') && types.includes('cave'));
+});
+
+test('bands: built around your height, narrower when harder, always inside the sky', () => {
+  const b = bandFor('cave', 70, { difficulty: 'intermediate' });
+  assert.deepEqual(b, { lo: 48, hi: 92 });
+  const adv = bandFor('cave', 70, { difficulty: 'advanced' });
+  assert.ok(adv.hi - adv.lo < b.hi - b.lo);
+  const top = bandFor('cave', 120, { maxAlt: 120 });
+  assert.ok(top.hi < 120, 'flat out at full height would hit the ceiling');
+  assert.equal(bandFor('canyon', 80).hi, Infinity);
+});
+
+test('monitor: warning first, crash only after a second outside, shield after respawn', () => {
+  const m = new HazardMonitor();
+  const band = { lo: 40, hi: 80 };
+  const ev = [];
+  const run = (secs, alt, b = band) => { for (let t = 0; t < secs; t += 0.1) ev.push(...m.step(0.1, { band: b, alt })); };
+  run(3, 60);                                   // inside, past the entry grace
+  assert.deepEqual(ev, ['enter']);
+  run(0.5, 30);                                 // dip below briefly
+  assert.ok(ev.includes('low') && !ev.includes('crash'));
+  run(0.5, 60);
+  run(1.5, 95);                                 // too fast for too long
+  assert.ok(ev.includes('high') && ev.includes('crash'));
+  assert.equal(m.respawnAlt(), 60);
+  ev.length = 0; run(2, 95);                    // respawn, then shielded
+  assert.ok(ev.includes('respawn') && !ev.includes('crash'));
+  ev.length = 0; run(1, 60, null);
+  assert.deepEqual(ev, ['clear']);              // made it out (not clean: one crash)
+  assert.equal(m.crashes, 1);
+});
+
+test('monitor: no crash checks while you are stopped', () => {
+  const m = new HazardMonitor();
+  for (let t = 0; t < 10; t += 0.1) m.step(0.1, { band: { lo: 40, hi: 80 }, alt: 10, moving: false });
+  assert.equal(m.crashes, 0);
+});
