@@ -5,7 +5,7 @@
 //   top strip   = flight phase: take-off, climb, cruise, descent, glide, landing
 //   white line  = where you are now
 
-import { PHASES } from './flight-plan.js?v=57';
+import { PHASES } from './flight-plan.js?v=59';
 
 const NS = 'http://www.w3.org/2000/svg';
 const el = (name, attrs = {}, text) => {

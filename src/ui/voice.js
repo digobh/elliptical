@@ -70,7 +70,7 @@ export class Voice {
 /** Friendlier phrasing, with a little variety so it doesn't sound robotic. */
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 export const spokenDuration = (s) => (s % 60 === 0 && s >= 60 ? `${s / 60} minute${s === 60 ? '' : 's'}`
-  : s > 60 ? `${Math.floor(s / 60)} minutes ${s % 60} seconds` : `${s} seconds`);
+  : s > 60 ? `${Math.floor(s / 60)} minute${s >= 120 ? "s" : ""} ${s % 60} seconds` : `${s} seconds`);
 
 export const phrases = {
   segment(seg, level) {

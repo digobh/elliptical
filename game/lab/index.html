@@ -17,7 +17,7 @@
     .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .stage { position: relative; }
     canvas { width: 100%; height: 56dvh; display: block; border-radius: 12px; background: #4fb3ff; }
-    .hud { position: absolute; left: 8px; right: 8px; top: 8px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; pointer-events: none; }
+    .hud { position: absolute; left: 8px; right: 8px; top: 8px; display: grid; grid-template-columns: 1fr 1.5fr 1fr; align-items: start; gap: 6px; pointer-events: none; }
     .hud div { background: #000a; border-radius: 10px; padding: 6px 8px; text-align: center; }
     .hud b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; line-height: 1.1; }
     .hud span { font-size: 11px; color: var(--dim); }
@@ -39,7 +39,13 @@
     .legend summary { cursor: pointer; color: #7fd3ff; }
     .rollbar { position: absolute; left: 20%; right: 20%; bottom: 40px; height: 6px; background: #0006; border-radius: 3px; overflow: hidden; pointer-events: none; }
     .rollbar i { display: block; height: 100%; width: 0; background: var(--yellow); }
-    .gauge { position: absolute; right: 10px; top: 96px; bottom: 60px; width: 16px; background: #0007; border-radius: 8px; pointer-events: none; }
+    .hud .spd { background: #000c; outline: 2px solid transparent; }
+    .hud .spd b { font-size: 38px; }
+    .hud .spd em { display: block; font-style: normal; font-weight: 800; font-size: 13px; color: var(--yellow); min-height: 1.2em; }
+    .hud .spd.ok { outline-color: var(--green); } .hud .spd.ok b { color: var(--green); }
+    .hud .spd.bad { outline-color: var(--red); } .hud .spd.bad b { color: var(--red); }
+    .gauge { position: absolute; right: 10px; top: 110px; bottom: 60px; width: 16px; background: #0007; border-radius: 8px; pointer-events: none; }
+    .ticks span { position: absolute; right: 20px; font-size: 10px; color: #fffc; transform: translateY(50%); text-shadow: 0 1px 2px #000; }
     .gauge i { position: absolute; left: 0; right: 0; background: #ff9a3d99; border: 2px solid #ff9a3d; border-radius: 6px; }
     .gauge i.cave { background: #39f3ff55; border-color: #39f3ff; }
     .gauge b { position: absolute; left: -7px; width: 0; height: 0; border: 8px solid transparent; border-left: 12px solid #fff; transform: translateY(50%); }
@@ -66,7 +72,9 @@
   <div class="card" id="workout">
     <h2>Workout flight plan</h2>
     <div id="w-pick" class="row"><select id="w-circuit"></select><select id="w-diff"></select>
-      <label class="row" style="gap:4px"><input type="checkbox" id="w-voice"> Voice</label></div>
+      <label class="row" style="gap:4px"><input type="checkbox" id="w-voice"> Voice</label>
+      <label id="w-time-row" class="sl" style="width:100%;margin:4px 0 0"><span>Total time</span><b id="w-time-v"></b><input id="w-time" type="range"></label>
+      <div id="w-fixed" class="sum" hidden>Fixed protocol – its time can't be changed.</div></div>
     <div id="w-hud" class="whud" hidden>
       <div><b id="w-phase">–</b><span>NOW</span></div>
       <div><b id="w-lvl">–</b><span>LEVEL</span></div>
@@ -75,7 +83,8 @@
     </div>
     <svg id="wmap" class="wmap"></svg>
     <div id="w-sum" class="sum"></div>
-    <div class="row" style="margin-top:8px"><button id="w-go" class="primary">Fly this workout</button><button id="w-stop" hidden>Stop</button></div>
+    <div class="row" style="margin-top:8px"><button id="w-go" class="primary">Fly this workout</button><button id="w-skip" hidden>⏭ Next part</button><button id="w-stop" hidden>Stop</button></div>
+    <div class="sum">During the flight, tap a part on the map to jump to it.</div>
     <details class="legend"><summary>How to read the map</summary>
       Bars = resistance level over time (blue warm-up, orange work, green recovery, purple cool-down).
       Top strip = what the plane does: 🛫 take-off, ↗ climb (level goes up), → cruise, ↘ descent (level goes down), 〰 glide (recovery), 🛬 landing (cool-down).
@@ -87,13 +96,13 @@
   <div class="stage">
     <canvas id="c"></canvas>
     <div class="hud">
-      <div><b id="v-speed">–</b><span>SPEED km/h <i id="v-raw" style="font-style:normal;opacity:.7"></i></span></div>
       <div><b id="v-alt">0</b><span>ALTITUDE m</span></div>
+      <div class="spd"><b id="v-speed">–</b><span>SPEED km/h</span><em id="v-target"></em></div>
       <div><b id="v-cad">–</b><span>CADENCE</span></div>
     </div>
     <div id="v-state" class="state">ON THE RUNWAY</div>
     <div class="rollbar"><i id="roll"></i></div>
-    <div id="gauge" class="gauge" hidden><i id="g-band"></i><b id="g-me"></b></div>
+    <div id="gauge" class="gauge" hidden><div id="g-ticks" class="ticks"></div><i id="g-band"></i><b id="g-me"></b></div>
     <div id="flash" class="flash"></div>
     <div id="score" class="score"></div>
   </div>
@@ -121,7 +130,7 @@
   <div class="card">
     <h2>Canyons &amp; caves (free flight)</h2>
     <div class="row"><button id="try-canyon">Try a canyon</button><button id="try-cave">Try a cave</button></div>
-    <div class="sum">Starts 12 s after you tap, lasts 40 s. Your safe window is set 10 s before, around the height you're flying at – then hold your pace. In a workout they come from the hard parts automatically.</div>
+    <div class="sum">Starts 27 s after you tap, lasts 40 s. You hear the speed range 25 s before, a countdown at 10 s, then hold your pace inside it. In a workout they come from the hard parts automatically.</div>
   </div>
 
   <div class="card">
@@ -132,6 +141,6 @@
 
   <div class="card"><h2>Log</h2><div id="log" class="log"></div></div>
 </div>
-<script type="module" src="lab.js?v=57"></script>
+<script type="module" src="lab.js?v=59"></script>
 </body>
 </html>

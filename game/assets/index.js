@@ -1,7 +1,7 @@
 // Asset registry for the game. Review them in /game/asset-viewer/.
 // status: 'draft' (being reviewed) | 'locked' (approved – don't change without a reason)
-import { AIRCRAFT } from './aircraft.js?v=57';
-import { VALLEY } from './valley.js?v=57';
+import { AIRCRAFT } from './aircraft.js?v=59';
+import { VALLEY } from './valley.js?v=59';
 
 export const STATUS = {
   'star-runner': 'draft', 'hero-jet': 'draft', drone: 'draft', hornet: 'draft', interceptor: 'draft', 'balloon-mine': 'draft',

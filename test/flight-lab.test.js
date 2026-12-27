@@ -65,8 +65,8 @@ test('callouts: take-off lines in order, a warning before resistance goes up, no
   c.event('rotate'); c.event('liftoff');
   assert.equal(c.pop(1).text, 'Rotate!');
   assert.match(c.pop(1.2).text, /airborne|wheels up|lift-off/i);   // priority 3 lines are not held back
-  const s = { t: 10, running: true, airborne: true, t0: 50, total: 600, next: { index: 3, level: 8, inS: 10, up: true } };
-  assert.match(c.tick(s).text, /Ten seconds|ten seconds/);
+  const s = { t: 10, running: true, airborne: true, t0: 50, total: 600, next: { index: 3, level: 8, cur: 5, inS: 15, passage: false, speed: 7 } };
+  assert.match(c.tick(s).text, /fifteen.*7|7.*fifteen/i);
   assert.equal(c.tick({ ...s, t: 11 }), null);                         // said once, and not again
   // losing height for a while → feedback, then praise when back
   let said = [];
@@ -133,4 +133,20 @@ test('monitor: no crash checks while you are stopped', () => {
   const m = new HazardMonitor();
   for (let t = 0; t < 10; t += 0.1) m.step(0.1, { band: { lo: 40, hi: 80 }, alt: 10, moving: false });
   assert.equal(m.crashes, 0);
+});
+
+test('callouts: passages get a heads-up with the speed, a countdown, a go and chatter inside', () => {
+  const c = new Callouts({ rng: rngFrom(4) });
+  c.ahead('cave', 6, 9);
+  assert.match(c.pop(0).text, /6 and 9/);
+  c.countdown('canyon', 8, 7.5);
+  assert.match(c.pop(10).text, /level 8.*7\.5/i);
+  c.go(); assert.ok(c.pop(10.5));                        // priority: never held back
+  c.segment({ phase: 'climb', level: 8, duration: 90 }, { passage: { type: 'canyon', lo: 6 } });
+  assert.match(c.pop(20).text, /Level 8,? (for )?1 minute 30 seconds.*below 6|above 6/);
+  c.chatter('canyon'); assert.ok(c.pop(30));
+  c.sight('eagle', 40); assert.match(c.pop(40).text, /eagle/i);
+  c.sight('camp', 44); assert.equal(c.pop(50), null);      // sights are throttled
+  // no open-air heads-up for a passage (it has its own)
+  assert.equal(c.tick({ t: 60, running: true, airborne: true, next: { index: 5, level: 9, cur: 4, inS: 15, passage: true, speed: 7 } }), null);
 });

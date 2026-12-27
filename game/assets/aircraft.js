@@ -1,7 +1,7 @@
 // Aircraft: hero jet, pursuer drone, Valley Run enemies. Nose points to −z.
 // Each asset: build() → THREE.Group; animate(obj, t, dt, state); states: names the viewer can trigger.
 
-import { THREE, PAL, part, slab, jitter, mat } from './kit.js?v=57';
+import { THREE, PAL, part, slab, jitter, mat } from './kit.js?v=59';
 
 // ---------------------------------------------------------------- hero jet
 function buildJet() {
@@ -31,6 +31,7 @@ function buildJet() {
   const flame = part(new THREE.ConeGeometry(0.38, 1.4, 6), PAL.orange, { rot: [Math.PI / 2, 0, 0], pos: [0, 0, 3.3], opts: { emissive: 0xff7a1a } });
   const core = part(new THREE.ConeGeometry(0.2, 0.9, 6), PAL.yellow, { rot: [Math.PI / 2, 0, 0], pos: [0, 0, 3.05], opts: { emissive: 0xffd23f } });
   body.add(flame, core);
+  body.children.forEach((m) => { if (m.material) m.userData.orig = m.material; });
   g.userData = { body, flame, core, parts: [...body.children] };
   return g;
 }
@@ -99,6 +100,7 @@ function buildShip() {
   }
   flame.position.z = 3.2; core.position.z = 3.0;
   body.add(flame, core);
+  body.children.forEach((m) => { if (m.material) m.userData.orig = m.material; });   // real colours, for the hit flash
   g.userData = { body, flame, core, plasma: true, parts: [...body.children] };
   return g;
 }

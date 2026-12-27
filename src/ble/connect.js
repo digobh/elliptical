@@ -1,9 +1,9 @@
 // One "Connect" button for every supported machine: ask the user to pick a
 // device, then choose the driver from the services it actually exposes.
 
-import { FtmsMachine } from './ftms-device.js?v=57';
-import { IfitMachine } from './ifit-device.js?v=57';
-import { IFIT } from './ifit-protocol.js?v=57';
+import { FtmsMachine } from './ftms-device.js?v=59';
+import { IfitMachine } from './ifit-device.js?v=59';
+import { IFIT } from './ifit-protocol.js?v=59';
 
 const FTMS = '00001826-0000-1000-8000-00805f9b34fb';
 
