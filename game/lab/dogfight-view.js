@@ -3,9 +3,9 @@
 // the heart of clouds – and the damage on our ship, which stays until repaired.
 // The rules live in dogfight.js; lab.js passes its events here.
 
-import { THREE } from '../assets/kit.js?v=65';
-import { AIRCRAFT } from '../assets/aircraft.js?v=65';
-import { puff, cloudHeart } from './world-life.js?v=65';
+import { THREE } from '../assets/kit.js?v=66';
+import { AIRCRAFT } from '../assets/aircraft.js?v=66';
+import { puff, cloudHeart } from './world-life.js?v=66';
 
 const RAIDER = AIRCRAFT.find((a) => a.id === 'raider');
 const ease = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));

@@ -6,7 +6,7 @@
 // 10-second warning before resistance goes up, then altitude feedback, then a
 // motivation line every minute or so. Never two lines within a few seconds.
 
-import { spokenDuration } from '../../src/ui/voice.js?v=65';
+import { spokenDuration } from '../../src/ui/voice.js?v=66';
 
 export const LINES = {
   ready: ['Engines on. Start pedalling and build up speed down the runway.'],

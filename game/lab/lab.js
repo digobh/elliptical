@@ -3,28 +3,28 @@
 //   below "take off at" → on the runway; at "full altitude at" → max height.
 // Everything is shown on screen so the real machine data can be checked.
 
-import { pickAndConnect } from '../../src/ble/connect.js?v=65';
-import { SimulatedMachine } from '../../src/ble/simulator.js?v=65';
-import { describeError } from '../../src/errors.js?v=65';
-import { THREE, PAL } from '../assets/kit.js?v=65';
-import { AIRCRAFT } from '../assets/aircraft.js?v=65';
-import { SignalFilter, Aircraft } from './flight-model.js?v=65';
-import { flightPlan, PHASES } from './flight-plan.js?v=65';
-import { renderWorkoutMap } from './workout-map.js?v=65';
-import { Callouts } from './callouts.js?v=65';
-import { hazardsFor, bandFor, HazardMonitor } from './hazards.js?v=65';
-import { jitter } from '../assets/kit.js?v=65';
-import * as LIFE from './world-life.js?v=65';
-import { applyDuration, durationLimits } from '../../src/workout/duration.js?v=65';
-import { totalDuration } from '../../src/workout/circuits.js?v=65';
-import { CIRCUITS, pctToLevel } from '../../src/workout/circuits.js?v=65';
-import { WorkoutEngine } from '../../src/workout/engine.js?v=65';
-import { DIFFICULTIES, ceilingFor, applyDifficulty } from '../../src/workout/difficulty.js?v=65';
-import { Voice } from '../../src/ui/voice.js?v=65';
-import { VALLEY } from '../assets/valley.js?v=65';
-import { Sfx } from './sfx.js?v=65';
-import { Dogfight, plateausFor, dogfightSpeeds } from './dogfight.js?v=65';
-import { DogfightView } from './dogfight-view.js?v=65';
+import { pickAndConnect } from '../../src/ble/connect.js?v=66';
+import { SimulatedMachine } from '../../src/ble/simulator.js?v=66';
+import { describeError } from '../../src/errors.js?v=66';
+import { THREE, PAL } from '../assets/kit.js?v=66';
+import { AIRCRAFT } from '../assets/aircraft.js?v=66';
+import { SignalFilter, Aircraft } from './flight-model.js?v=66';
+import { flightPlan, PHASES } from './flight-plan.js?v=66';
+import { renderWorkoutMap } from './workout-map.js?v=66';
+import { Callouts } from './callouts.js?v=66';
+import { hazardsFor, bandFor, HazardMonitor } from './hazards.js?v=66';
+import { jitter } from '../assets/kit.js?v=66';
+import * as LIFE from './world-life.js?v=66';
+import { applyDuration, durationLimits } from '../../src/workout/duration.js?v=66';
+import { totalDuration } from '../../src/workout/circuits.js?v=66';
+import { CIRCUITS, pctToLevel } from '../../src/workout/circuits.js?v=66';
+import { WorkoutEngine } from '../../src/workout/engine.js?v=66';
+import { DIFFICULTIES, ceilingFor, applyDifficulty } from '../../src/workout/difficulty.js?v=66';
+import { Voice } from '../../src/ui/voice.js?v=66';
+import { VALLEY } from '../assets/valley.js?v=66';
+import { Sfx } from './sfx.js?v=66';
+import { Dogfight, plateausFor, dogfightSpeeds } from './dogfight.js?v=66';
+import { DogfightView } from './dogfight-view.js?v=66';
 
 const $ = (id) => document.getElementById(id);
 const log = (m) => { $('log').textContent = `${new Date().toLocaleTimeString()} ${m}\n${$('log').textContent}`.slice(0, 5000); };
@@ -158,6 +158,7 @@ const riverMat = new THREE.MeshLambertMaterial({ color: PAL.water, flatShading: 
 // (before canyons) → alpine limestone mountains (before caves)
 const ENV = {
   desert: { field: [0xd9a066, 0xc98a4f, 0xe2b77a, 0xb8703f, 0xe8c98a, 0xcf9455].map((c) => new THREE.Color(c)), sky: new THREE.Color(0x9ccdeb) },
+  forest: { field: [0x3f7a35, 0x4e8a3a, 0x356b30, 0x5f9a45, 0x2f5f2c, 0x6a9e4a].map((c) => new THREE.Color(c)), sky: new THREE.Color(0x6fb6f0) },
   mountain: { field: [0x7f9a5e, 0x6d8a52, 0x95a882, 0x5f7a4a, 0xa3a394, 0x7a8a6a].map((c) => new THREE.Color(c)), sky: new THREE.Color(0x76acd8) },
 };
 const tiles = [0, 1].map((i) => {
@@ -234,20 +235,33 @@ for (let i = 0; i < 18; i++) {
   obj.position.set((i % 2 ? 1 : -1) * (70 + Math.random() * 150), 0, -Math.random() * 950);
   obj.visible = false; mountainProps.push(obj); scene.add(obj);
 }
-const env = { desert: 0, mountain: 0, painted: -1 };
+// forest: thick stands of pines and oaks close to the route (easy stretches)
+const forestProps = [];
+for (let i = 0; i < 70; i++) {
+  const { obj } = asset(i % 3 ? 'pine' : 'oak');
+  obj.scale.setScalar(1.3 + Math.random() * 1.4);
+  obj.position.set((i % 2 ? 1 : -1) * (10 + Math.random() * 70), 0, -Math.random() * 950);
+  obj.visible = false; forestProps.push(obj); scene.add(obj);
+}
+const env = { desert: 0, mountain: 0, forest: 0, painted: -1 };
 const VALLEY_ONLY = new Set(['pine', 'oak', 'cabin', 'hill']);
 function updateEnv(dt) {
-  const want = target?.type === 'canyon' ? 'desert' : target?.type === 'cave' ? 'mountain' : null;
-  for (const k of ['desert', 'mountain']) env[k] += ((want === k ? 1 : 0) - env[k]) * Math.min(1, dt / 4);
+  // the land follows the level: desert before canyons, mountains around caves and
+  // on the climbs, forest on the easy stretches, farmland at the runway
+  const seg = workout ? workout.plan.segs[Math.max(0, workout.engine.index)] : null;
+  const want = target?.type === 'canyon' ? 'desert' : target?.type === 'cave' ? 'mountain'
+    : seg && (seg.phase === 'glide' || seg.phase === 'descend') ? 'forest'
+    : seg && (seg.phase === 'climb' || seg.phase === 'cruise') ? 'mountain' : null;
+  for (const k of ['desert', 'mountain', 'forest']) env[k] += ((want === k ? 1 : 0) - env[k]) * Math.min(1, dt / 4);
   // repaint the fields (a few times a second, only when it changed)
-  const key = Math.round(env.desert * 40) * 100 + Math.round(env.mountain * 40);
+  const key = Math.round(env.desert * 40) * 10000 + Math.round(env.mountain * 40) * 100 + Math.round(env.forest * 40);
   if (key !== env.painted) {
     env.painted = key;
     const tmp = new THREE.Color();
     for (const g of tiles) {
       const { geo, idx } = g.userData.paint; const col = geo.attributes.color.array;
       for (let f = 0; f < idx.length; f++) {
-        tmp.copy(FIELD[idx[f]]).lerp(ENV.desert.field[idx[f]], env.desert).lerp(ENV.mountain.field[idx[f]], env.mountain);
+        tmp.copy(FIELD[idx[f]]).lerp(ENV.forest.field[idx[f]], env.forest).lerp(ENV.desert.field[idx[f]], env.desert).lerp(ENV.mountain.field[idx[f]], env.mountain);
         for (let v = 0; v < 3; v++) { col[(f * 3 + v) * 3] = tmp.r; col[(f * 3 + v) * 3 + 1] = tmp.g; col[(f * 3 + v) * 3 + 2] = tmp.b; }
       }
       geo.attributes.color.needsUpdate = true;
@@ -256,8 +270,9 @@ function updateEnv(dt) {
     for (const p of props) if (VALLEY_ONLY.has(p.userData.kind)) p.visible = env.desert < 0.55;
     for (const p of desertProps) p.visible = env.desert > 0.35;
     for (const p of mountainProps) p.visible = env.mountain > 0.35;
+    for (const p of forestProps) p.visible = env.forest > 0.35;
   }
-  return SKY.clone().lerp(ENV.desert.sky, env.desert).lerp(ENV.mountain.sky, env.mountain);
+  return SKY.clone().lerp(ENV.forest.sky, env.forest).lerp(ENV.desert.sky, env.desert).lerp(ENV.mountain.sky, env.mountain);
 }
 const clouds = [];
 for (let i = 0; i < 22; i++) {
@@ -307,7 +322,7 @@ function frame(now) {
   const hz = updateHazards(dt, t, kmh);
   speedU = plane.speed;
   z -= speedU * dt;
-  altY = GROUND_Y + plane.alt;
+  altY = GROUND_Y + plane.alt - shiftAt(z);   // in a canyon or cave the world (and you) sit below ground level
   // the faster, the brighter and the wider the view; flame follows the speed
   const dark = hz.inCave ? 1 : 0;
   caveDark += (dark - caveDark) * Math.min(1, dt * 1.5);
@@ -333,9 +348,10 @@ function frame(now) {
   jetA.animate(jet, t, dt, jetState);
   jet.userData.flame.visible = kmh > 0.3 || speedU > 0.5;
   jet.userData.core.visible = kmh > 0.3 || speedU > 0.5;
-  shadow.position.set(shipX, 0.1, z + 1);
-  shadow.material.opacity = Math.max(0.05, 0.45 - (altY / cfg.maxalt) * 0.4);
-  shadow.scale.setScalar(Math.max(0.4, 1 - altY / (cfg.maxalt * 1.5)));
+  const floorHere = chunkAt(z) ? floorAtZ(z) : 0;
+  shadow.position.set(shipX, floorHere + 0.15, z + 1);
+  shadow.material.opacity = Math.max(0.05, 0.45 - ((altY - floorHere) / cfg.maxalt) * 0.4);
+  shadow.scale.setScalar(Math.max(0.4, 1 - (altY - floorHere) / (cfg.maxalt * 1.5)));
 
   // wind streaks
   streaks.material.opacity = Math.max(0, speedFrac - 0.2) * 0.8;
@@ -355,6 +371,7 @@ function frame(now) {
   for (const c of clouds) if (c.position.z > z + 40) c.position.z -= 950;
   for (const p of desertProps) if (p.position.z > z + 60) p.position.z -= 1000;
   for (const p of mountainProps) if (p.position.z > z + 60) p.position.z -= 1000;
+  for (const p of forestProps) if (p.position.z > z + 60) { p.position.z -= 1000; p.position.x = (p.position.x < 0 ? -1 : 1) * (10 + Math.random() * 70); }
 
   // chase camera, rising with the plane
   camY += (altY + 7 - camY) * Math.min(1, dt * 2);
@@ -659,118 +676,167 @@ let chunkN = 0;
 function rock(mat, w, h, d, x, y, z) {
   const m = new THREE.Mesh(rockGeos[chunkN++ % 4], mat); m.scale.set(w, h, d); m.position.set(x, y, z); return m;
 }
-const DECOS = { canyon: ['arch', 'camp', 'climber', 'waterfall', 'bridge'], cave: ['bats', 'ring', 'bats', 'ring'] };
-// Real-world look: canyons are desert slot canyons cut into a plateau (layered
-// red/orange/cream rock, a river on the floor, like the US south-west); caves
-// are tunnels through a limestone mountain (grey rock, grass and peaks on top).
-// Both sit ON the ground: wide rock masses either side reach down to the valley
-// floor, a rocky slope leads up to the entrance and back down at the exit.
-const STRATA = [0xa9472b, 0xc8683a, 0xe0a46a, 0xb85a33, 0xeec894];
+const DECOS = { canyon: ['arch', 'camp', 'climber', 'waterfall', 'bridge'], cave: ['bats', 'ring', 'fork', 'bats', 'ring'] };
+// Side view of a level (ground level = y 0):
+//   open air   you fly above the ground, height = your speed (as always)
+//   CANYON     a desert slot canyon cut DOWN into the plain: the ground opens,
+//              a gully slopes down and you dive below ground level, ~25 m under
+//              the rim, layered red rock either side, a river on the floor
+//   CAVE       deeper still: a tunnel 60–80 m down under a limestone mountain,
+//              rising and dipping, with a big chamber and side branches
+//   then the route climbs back out to the surface.
+// Your speed still sets your height INSIDE the passage (same windows as before):
+// the passage is simply drawn lower – shifted down by S – and the ship with it.
+// S ramps in over an approach gully before the passage and back out after it.
+const STRATA = [0xeec894, 0xe0a46a, 0xc8683a, 0xb85a33, 0xa9472b, 0x8f3a24];   // top → bottom, 12 m layers
 const SIDE = 170;
+const STEP = 10;             // most S can change from one chunk to the next (m): slope of the dive
+const CANYON_DEPTH = 55;     // canyon floor ~55 m below ground level
+const CAVE_ROOF = 25;        // rock between the cave ceiling and the surface (m)
 const plainBox = new THREE.BoxGeometry(1, 1, 1);
 function block(col, w, h, d, x, y, z, rough = false) {
   const m = new THREE.Mesh(rough ? rockGeos[chunkN++ % 4] : plainBox, matOf(col));
   m.scale.set(w, h, d); m.position.set(x, y, z); return m;
 }
-/** Sloping rock fan from the ground up to `h`, `len` long; slopes towards +z (dir 1, entry) or −z (dir −1, exit). */
-function ramp(col, width, h, len, dir) {
-  const shape = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(len, 0), new THREE.Vector2(0, h)]);
-  const geo = jitter(new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false, steps: 1 }), 1.2, 21);
-  geo.translate(0, 0, -width / 2); geo.rotateY(dir > 0 ? -Math.PI / 2 : Math.PI / 2);
-  return new THREE.Mesh(geo, matOf(col));
+/** A slab whose top (or bottom, if under=true) surface runs from ya at the near edge (+z) to yb at the far edge (−z). */
+function slope(col, w, ya, yb, thick, under = false) {
+  const th = Math.atan2(yb - ya, CH), L = Math.hypot(CH, yb - ya) + 0.6;
+  const m = new THREE.Mesh(plainBox, matOf(col));
+  m.scale.set(w, thick, L); m.rotation.x = th;
+  m.position.set(0, (ya + yb) / 2 + (under ? 1 : -1) * (thick / 2) * Math.cos(th), 0);
+  return m;
 }
-function addRamp(h, zEdge, x, dir) {
-  const cave = h.type === 'cave', W = cave ? 9 : 11, lo = GROUND_Y + h.band.lo - 1.5;
-  const len = Math.max(140, lo * 3.2);
+/** How far the passage is drawn below where your speed puts it (m). */
+function fullS(h) { return h.type === 'cave' ? h.band.hi + CAVE_ROOF : h.band.lo + CANYON_DEPTH; }
+const wave = (h, k) => (h.type === 'cave' ? 10 : 6) * Math.sin(k * 0.33);        // the tunnel rises and dips
+const stepTo = (a, b) => a + Math.max(-STEP, Math.min(STEP, b - a));
+const approachS = (h, v) => (Math.ceil(fullS(h) / STEP) + 1) * CH / v;            // seconds of dive before the entrance
+/** Height of the floor (render y) at the near/far edge of a chunk with shift S. */
+const floorY = (h, S) => Math.min(0, GROUND_Y + h.band.lo - S - 1.5);
+const roofY = (h, S) => GROUND_Y + h.band.hi - S + 1.5;
+
+function buildChunk(h, zFront, Sa, Sb, kind) {
   const g = new THREE.Group();
-  g.add(ramp(cave ? 0x8a8478 : 0xd9a066, 2 * W + 70, lo, len, dir));
-  g.position.set(x, 0, zEdge);
-  scene.add(g);
-  const z0 = dir > 0 ? zEdge : zEdge - len, z1 = dir > 0 ? zEdge + len : zEdge;
-  chunks.push({ g, z0, z1, h, x, ramp: { lo, len, dir, zEdge } });
-}
-function buildChunk(h, zFront) {
-  const g = new THREE.Group();
-  const cave = h.type === 'cave', W = cave ? 9 : 11, b = h.band;
-  const lo = GROUND_Y + b.lo, hi = cave ? GROUND_Y + b.hi : null;
-  const top = cave ? hi + 55 : Math.max(lo + 90, GROUND_Y + cfg.maxalt + 45);
+  const cave = h.type === 'cave';
+  const k = kind === 'band' ? (h.chunks = (h.chunks ?? 0) + 1) : 0;
+  const chamber = cave && kind === 'band' && k % 14 >= 6 && k % 14 <= 9;          // a big hall now and then
+  const W = cave ? (chamber ? 15 : 9) : 11;
+  const fa = floorY(h, Sa), fb = floorY(h, Sb), fMid = (fa + fb) / 2, fMin = Math.min(fa, fb);
+  const roofed = cave && kind === 'band' && roofY(h, Math.max(Sa, Sb)) < -3;
+  const ra = roofY(h, Sa) + (chamber ? 8 : 0), rb = roofY(h, Sb) + (chamber ? 8 : 0), rMid = (ra + rb) / 2;
   const wob = () => (Math.random() - 0.5) * 2;
-  const k = h.chunks = (h.chunks ?? 0) + 1;
+  const bottom = fMin - 30;
   for (const s of [-1, 1]) {
-    // the rock mass either side, down to the ground and far out (no floating walls)
-    g.add(block(cave ? 0x77736a : STRATA[4], SIDE, top, CH + 0.5, s * (W + 6 + SIDE / 2), top / 2, 0));
+    // the land either side, from deep down up to ground level (its top IS the ground)
+    g.add(block(cave ? 0x77736a : STRATA[0], SIDE, -bottom, CH + 0.5, s * (W + 6 + SIDE / 2), bottom / 2, 0));
     if (cave) {
-      g.add(block(0x6d8a52, SIDE + 12, 2, CH + 0.5, s * (W + SIDE / 2), top + 1, 0));                     // grass on top
-      g.add(block(chunkN % 2 ? 0x9a958a : 0x85806f, 8, top, CH + 1, s * (W + 4 + wob() * 0.5), top / 2, 0, true));
+      g.add(block(0x6d8a52, SIDE + 12, 1.2, CH + 0.5, s * (W + SIDE / 2), -0.4, 0));                         // grass on top
+      g.add(block(chunkN % 2 ? 0x9a958a : 0x85806f, 8, -bottom, CH + 1, s * (W + 4 + wob() * 0.5), bottom / 2, 0, true));
     } else {
-      // layered rock bands (strata), each one sticking out a little differently: ledges
-      const layers = STRATA.length; let y0 = 0;
-      for (let L = 0; L < layers; L++) {
-        const hh = top / layers + (L === layers - 1 ? 0 : 0);
-        g.add(block(STRATA[L], 9, hh + 0.6, CH + 1, s * (W + 4.5 + wob() * 1.2), y0 + hh / 2, 0, true));
-        y0 += hh;
+      // horizontal rock layers, the same depth in every chunk so they line up along the canyon
+      for (let L = 0; L * 12 < -bottom; L++) {
+        const y1 = -L * 12, y0 = Math.max(bottom, y1 - 12);
+        g.add(block(STRATA[Math.min(STRATA.length - 1, L)], 9, y1 - y0 + 0.6, CH + 1, s * (W + 4.5 + wob() * 1.2), (y0 + y1) / 2, 0, true));
       }
     }
-    // guide lights: orange = floor limit, cyan = ceiling limit
-    const l = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, CH * 0.7), M.low); l.position.set(s * (W - 0.2), lo, 0); g.add(l);
-    if (cave) { const u = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, CH * 0.7), M.high); u.position.set(s * (W - 0.2), hi, 0); g.add(u); }
+    // guide lights on the walls: orange = floor limit, cyan = ceiling limit
+    if (kind === 'band') {
+      const l = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, CH * 0.7), M.low); l.position.set(s * (W - 0.2), GROUND_Y + h.band.lo - (Sa + Sb) / 2, 0); g.add(l);
+      if (roofed) { const u = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, CH * 0.7), M.high); u.position.set(s * (W - 0.2), GROUND_Y + h.band.hi - (Sa + Sb) / 2, 0); g.add(u); }
+    }
   }
-  // the floor: solid rock from the ground up, a stream on top, boulders
-  g.add(block(cave ? 0x5e5a52 : 0xc98a4f, 2 * W + 14, lo - 1.5, CH + 0.5, 0, (lo - 1.5) / 2, 0));
-  g.add(block(cave ? 0x2a5a6a : PAL.water, cave ? 3 : 5, 0.3, CH + 0.5, wob() * 1.5, lo - 1.4, 0));
+  // the floor slopes with the route; a stream on it; boulders
+  g.add(slope(cave ? 0x5e5a52 : 0xc98a4f, 2 * W + 14, fa, fb, 30));
+  const river = slope(cave ? 0x2a5a6a : PAL.water, cave ? 3 : 5, fa + 0.3, fb + 0.3, 0.3); river.position.x = wob() * 1.5; g.add(river);
   for (let i = 0; i < 3; i++) {
     const sp = new THREE.Mesh(spikeGeo, matOf(cave ? 0x77736a : 0xb8703f)); const hh = 1.5 + Math.random() * 3.5;
-    sp.scale.set(1.2 + Math.random(), hh, 1.2 + Math.random()); sp.position.set(wob() * (W - 2), lo - 1.5 + hh / 2 - 0.5, wob() * CH / 2); g.add(sp);
+    sp.scale.set(1.2 + Math.random(), hh, 1.2 + Math.random()); sp.position.set(wob() * (W - 2), fMid + hh / 2 - 0.5, wob() * CH / 2); g.add(sp);
+  }
+  if (roofed) {
+    // the mountain over your head: rock from the ceiling up past the surface, stalactites, crystals
+    g.add(slope(0x77736a, 2 * W + 14, ra, rb, Math.max(2, -rMid), true));
+    g.add(block(0x6d8a52, 2 * W + 14, 1.2, CH + 0.5, 0, -0.4, 0));
+    for (let i = 0; i < (chamber ? 9 : 4); i++) {
+      const st = new THREE.Mesh(spikeGeo, matOf(0x8a8478)); const hh = (chamber ? 4 : 2) + Math.random() * (chamber ? 9 : 4);
+      st.scale.set(1 + Math.random(), -hh, 1 + Math.random()); st.position.set(wob() * (W - 2), rMid - hh / 2 + 0.5, wob() * CH / 2); g.add(st);
+    }
+    if (chamber) for (let i = 0; i < 4; i++) {   // stalagmites rising from the hall floor at the sides
+      const sm = new THREE.Mesh(spikeGeo, matOf(0x8a8478)); const hh = 4 + Math.random() * 8;
+      sm.scale.set(1.5, hh, 1.5); sm.position.set((i % 2 ? 1 : -1) * (W - 2 - Math.random() * 2), fMid + hh / 2, wob() * CH / 2); g.add(sm);
+    }
+    for (let i = 0; i < 2; i++) { const c = new THREE.Mesh(crystalGeo, M.crystal); c.scale.set(0.6, 1.6, 0.6); c.position.set((i ? 1 : -1) * (W - 0.8), fMid + 2 + Math.random() * (rMid - fMid - 4), wob() * CH / 2); c.rotation.z = (i ? 1 : -1) * 0.5; g.add(c); }
   }
   if (cave) {
-    // the mountain closes over you: ceiling up to the summit, stalactites, crystals
-    g.add(block(0x77736a, 2 * W + 14, top - hi - 1.5, CH + 0.5, 0, hi + 1.5 + (top - hi - 1.5) / 2, 0));
-    g.add(block(0x6d8a52, 2 * W + 14, 2, CH + 0.5, 0, top + 1, 0));
-    for (let i = 0; i < 4; i++) {
-      const st = new THREE.Mesh(spikeGeo, matOf(0x8a8478)); const hh = 2 + Math.random() * 4;
-      st.scale.set(1 + Math.random(), -hh, 1 + Math.random()); st.position.set(wob() * (W - 2), hi + 1.5 - hh / 2 + 0.5, wob() * CH / 2); g.add(st);
-    }
-    for (let i = 0; i < 2; i++) { const c = new THREE.Mesh(crystalGeo, M.crystal); c.scale.set(0.6, 1.6, 0.6); c.position.set((i ? 1 : -1) * (W - 0.8), lo + Math.random() * (hi - lo), wob() * CH / 2); c.rotation.z = (i ? 1 : -1) * 0.5; g.add(c); }
-    // peaks and pines on the mountain above
-    if (k % 3 === 1) {
+    // the mountain above ground: peaks, snow, pines
+    if (kind === 'band' && k % 3 === 1) {
       const ph = 60 + Math.random() * 40, px = wob() * 40;
-      const pk = new THREE.Mesh(jitter(new THREE.ConeGeometry(70, ph, 6), 4, k), matOf(0x7d8a6a)); pk.position.set(px, top + ph / 2, 0); g.add(pk);
-      const snow = new THREE.Mesh(new THREE.ConeGeometry(70 * 0.3, ph * 0.3, 6), matOf(PAL.snow)); snow.position.set(px, top + ph * 0.85 + 0.5, 0); g.add(snow);
+      const pk = new THREE.Mesh(jitter(new THREE.ConeGeometry(70, ph, 6), 4, k), matOf(0x7d8a6a)); pk.position.set(px, ph / 2 - 2, 0); g.add(pk);
+      const snow = new THREE.Mesh(new THREE.ConeGeometry(70 * 0.3, ph * 0.3, 6), matOf(PAL.snow)); snow.position.set(px, ph * 0.85 - 1.5, 0); g.add(snow);
     }
-    for (let i = 0; i < 2; i++) { const { obj } = asset('pine'); obj.scale.setScalar(2.5); obj.position.set((Math.random() < 0.5 ? -1 : 1) * (W + 10 + Math.random() * 60), top + 2, wob() * CH / 2); g.add(obj); }
+    for (let i = 0; i < 2; i++) { const { obj } = asset('pine'); obj.scale.setScalar(2.5); obj.position.set((Math.random() < 0.5 ? -1 : 1) * (W + 10 + Math.random() * 60), 0, wob() * CH / 2); g.add(obj); }
   } else if (k % 2 === 0) {
-    // desert scrub on the mesa tops
-    for (const s of [-1, 1]) { const c = new THREE.Mesh(spikeGeo, matOf(0x7a8a3a)); c.scale.set(1.5, 2.5, 1.5); c.position.set(s * (W + 12 + Math.random() * 40), top + 1, wob() * CH / 2); g.add(c); }
+    // desert scrub on the plain above
+    for (const s of [-1, 1]) { const c = new THREE.Mesh(spikeGeo, matOf(0x7a8a3a)); c.scale.set(1.5, 2.5, 1.5); c.position.set(s * (W + 12 + Math.random() * 40), 1, wob() * CH / 2); g.add(c); }
   }
   // something to see every 8th chunk
   let deco = null;
-  if (k % 8 === 3) {
+  if (kind === 'band' && k % 8 === 3) {
     const list = DECOS[h.type]; deco = list[(h.decoN = (h.decoN ?? Math.floor(Math.random() * list.length)) + 1) % list.length];
     const side = Math.random() < 0.5 ? -1 : 1;
-    const y = lo + 14 + Math.random() * 18;
+    const y = Math.min(-6, fMid + 12 + Math.random() * 14);
     let d;
-    if (deco === 'arch') d = LIFE.arch(W, GROUND_Y + cfg.maxalt + 10);
+    if (deco === 'arch') d = LIFE.arch(W, -2);
     if (deco === 'camp') { d = LIFE.camp(side, y); d.position.x = side * (W - 2.5); }
-    if (deco === 'climber') { d = LIFE.climber(side, y, top); d.position.x = side * (W - 0.6); }
-    if (deco === 'waterfall') { d = LIFE.waterfall(side, top - 5, lo - 1); d.position.x = side * (W - 0.4); }
-    if (deco === 'bridge') d = LIFE.bridge(W, GROUND_Y + cfg.maxalt + 6);
-    if (deco === 'bats') d = LIFE.bats((lo + hi) / 2);
-    if (deco === 'ring') d = LIFE.crystalGate(W, lo, hi);
+    if (deco === 'climber') { d = LIFE.climber(side, y, 0); d.position.x = side * (W - 0.6); }
+    if (deco === 'waterfall') { d = LIFE.waterfall(side, -1, fMid); d.position.x = side * (W - 0.4); }
+    if (deco === 'bridge') d = LIFE.bridge(W, -3);
+    if (deco === 'bats') d = LIFE.bats((fMid + rMid) / 2);
+    if (deco === 'ring') d = LIFE.crystalGate(W, fMid + 1, rMid - 1);
+    if (deco === 'fork' && roofed) {
+      // a side tunnel branching off into the dark (you stay on the lit route)
+      d = new THREE.Group();
+      const hole = new THREE.Mesh(plainBox, new THREE.MeshBasicMaterial({ color: 0x07060a }));
+      hole.scale.set(10, Math.max(6, rMid - fMid - 4), CH * 0.8); hole.position.set(side * (W + 3), (fMid + rMid) / 2, 0); d.add(hole);
+      const glow = new THREE.Mesh(crystalGeo, M.crystal); glow.scale.set(0.8, 2, 0.8); glow.position.set(side * (W - 0.5), fMid + 3, CH * 0.45); d.add(glow);
+    }
     if (d) { g.add(d); if (d.userData.animate) animated.push({ obj: d, chunk: g }); addPasser(d, 30, 'rock', g); }
   }
   // a whoosh as the walls / stalactites rush past (every 3rd chunk)
-  if (k % 3 === 0) {
+  if (kind === 'band' && k % 3 === 0) {
     const mk = new THREE.Object3D();
-    mk.position.set((k % 2 ? 1 : -1) * (W - 1), cave ? hi - 2 : lo + 12, 0); g.add(mk);
-    addPasser(mk, cave ? (hi - lo) / 2 + 6 : W + 16, 'rock', g);
+    mk.position.set((k % 2 ? 1 : -1) * (W - 1), roofed ? rMid - 2 : fMid + 12, 0); g.add(mk);
+    addPasser(mk, roofed ? (rMid - fMid) / 2 + 6 : W + 16, 'rock', g);
   }
-  // the passage bends: ramps in over the first chunks
-  const x = Math.min(1, (k - 1) / 4) * (cave ? 8 : 13) * Math.sin(zFront / 115);
+  // the passage bends left and right (gently at first)
+  const kb = kind === 'band' ? k : 0;
+  const x = Math.min(1, kb / 5) * (cave ? 8 : 13) * Math.sin(zFront / 115);
   g.position.set(x, 0, zFront + CH / 2);
   scene.add(g);
-  chunks.push({ g, z0: zFront, z1: zFront + CH, h, x, deco, seen: false });
-  if (k === 1) addRamp(h, zFront + CH, x, 1);         // slope up to the entrance
-  h.last = { z0: zFront, x };
+  chunks.push({ g, z0: zFront, z1: zFront + CH, h, x, deco, seen: false, kind, Sa, Sb, roofed, ra, rb });
+}
+
+// ---- where the passage is, at a given z: shift, floor, ceiling; and the hole in the ground above it
+let exitFrom = null;
+const chunkAt = (zz) => chunks.find((c) => zz <= c.z1 && zz > c.z0);
+/** How far the world is drawn below speed-height at zz (0 in the open). */
+function shiftAt(zz) { const c = chunkAt(zz); return c ? c.Sa + (c.Sb - c.Sa) * ((c.z1 - zz) / CH) : 0; }
+function floorAtZ(zz) { const c = chunkAt(zz); if (!c) return 0; const f = (c.z1 - zz) / CH; return floorY(c.h, c.Sa + (c.Sb - c.Sa) * f); }
+function roofAtZ(zz) { const c = chunkAt(zz); if (!c || !c.roofed) return null; return c.ra + (c.rb - c.ra) * ((c.z1 - zz) / CH); }
+// The valley floor is one big surface at ground level; over a passage we cut a
+// hole in it (clipping box) so you can see down into the canyon and fly into it.
+renderer.localClippingEnabled = true;
+const HOLE_X = 38;
+const holePlanes = [new THREE.Plane(new THREE.Vector3(1, 0, 0), -HOLE_X), new THREE.Plane(new THREE.Vector3(-1, 0, 0), -HOLE_X), new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), new THREE.Plane(new THREE.Vector3(0, 0, -1), 0)];
+for (const m of [groundMat, riverMat]) { m.clippingPlanes = holePlanes; m.clipIntersection = true; }
+function updateHole() {
+  let z0 = 1e7, z1 = 1e7 + 1;
+  if (chunks.length) { z0 = Math.min(...chunks.map((c) => c.z0)); z1 = Math.max(...chunks.map((c) => c.z1)); }
+  holePlanes[2].constant = -z1; holePlanes[3].constant = z0;
+  if (!chunks.length) return;
+  // trees, houses, lakes standing where the land opens up move aside
+  for (const list of [props, desertProps, mountainProps, forestProps, lakes]) for (const o of list) {
+    if (Math.abs(o.position.x) < HOLE_X + 12 && o.position.z > z0 - 15 && o.position.z < z1 + 15) o.position.x = (o.position.x < 0 ? -1 : 1) * (HOLE_X + 20 + Math.random() * 40);
+  }
 }
 /** The safe window of a passage, around your recent average speed. */
 function setBand(h, kmh = smoothKmh) {
@@ -781,7 +847,7 @@ function setBand(h, kmh = smoothKmh) {
 }
 function clearPassages() {
   for (const c of chunks) scene.remove(c.g);
-  chunks.length = 0; nextChunkZ = null;
+  chunks.length = 0; nextChunkZ = null; exitFrom = null; updateHole();
   for (let i = animated.length - 1; i >= 0; i--) if (animated[i].chunk) animated.splice(i, 1);
   Object.assign(monitor, { band: null, status: 'open', exploding: 0, shield: 0, outFor: 0 });
   ceilingY = null;
@@ -803,25 +869,32 @@ function updateHazards(dt, t, kmh) {
     if (h.band && !h.said10 && clock >= h.start - 10.5 && clock < h.start - 4) { h.said10 = true; callouts.countdown(h.type, levelOf(h), h.target); speak(callouts.pop(t)); }
     if (h.band && !h.said3 && clock >= h.start - 3.2 && clock < h.start) { h.said3 = true; callouts.go(); speak(callouts.pop(t)); }
   }
-  // build the passage ahead of the ship
+  // build ahead of the ship, where it will be: the approach dive, the passage, the climb out
   if (nextChunkZ == null || nextChunkZ > z) nextChunkZ = z - 10;
   const v = Math.max(plane.speed, 20);
+  const running = workout ? workout.engine.state === 'running' : true;
   while (z - nextChunkZ < AHEAD) {
     const tAt = clock + (z - nextChunkZ) / v;
-    for (const x of list) if (x.building && tAt >= x.end) { x.building = false; x.built = true; if (x.last) addRamp(x, x.last.z0, x.last.x, -1); }
+    const last = chunks[chunks.length - 1];
+    const Sa = last && Math.abs(last.z0 - nextChunkZ) < 1 ? last.Sb : 0;    // carry on from the chunk just behind
+    for (const x of list) if (x.building && tAt >= x.end) { x.building = false; x.built = true; exitFrom = x; }
     const h = list.find((x) => x.band && !x.built && (x.building || (tAt >= x.start && tAt < x.end)));
-    if (h && (workout ? workout.engine.state === 'running' : true)) { h.building = true; buildChunk(h, nextChunkZ - CH); }
+    const next = !h && list.find((x) => x.band && !x.built && !x.building && tAt < x.start && tAt >= x.start - approachS(x, v));
+    if (h && running) { h.building = true; buildChunk(h, nextChunkZ - CH, Sa, stepTo(Sa, fullS(h) + wave(h, (h.chunks ?? 0) + 1)), 'band'); }
+    else if (next && running) buildChunk(next, nextChunkZ - CH, Sa, stepTo(Sa, fullS(next)), 'approach');
+    else if (Sa > 0.5 && exitFrom) buildChunk(exitFrom, nextChunkZ - CH, Sa, stepTo(Sa, 0), 'exit');
     nextChunkZ -= CH;
   }
-  for (let i = chunks.length - 1; i >= 0; i--) if (chunks[i].z0 > z + 40) {
+  for (let i = chunks.length - 1; i >= 0; i--) if (chunks[i].z0 > z + 60) {
     const g = chunks[i].g; scene.remove(g); chunks.splice(i, 1);
     for (let j = animated.length - 1; j >= 0; j--) if (animated[j].chunk === g) animated.splice(j, 1);
   }
-  const inside = chunks.find((c) => !c.ramp && z <= c.z1 && z > c.z0);
-  const onRamp = chunks.find((c) => c.ramp && z <= c.z1 && z > c.z0);
-  if (onRamp && !plane.onGround) {
-    const r = onRamp.ramp, f = r.dir > 0 ? 1 - (z - r.zEdge) / r.len : 1 - (r.zEdge - z) / r.len;
-    const floor = Math.max(0, f) * r.lo - GROUND_Y + 2;
+  updateHole();
+  const inside = chunks.find((c) => c.kind === 'band' && z <= c.z1 && z > c.z0);
+  const here = chunkAt(z);
+  if (here && here.kind !== 'band' && !plane.onGround) {
+    // in the dive / climb-out gully: skim the floor rather than go through it
+    const S = shiftAt(z), floor = floorAtZ(z) + 2.5 - GROUND_Y + S;
     if (plane.flight.alt < floor) { plane.flight.alt = floor; plane.flight.vy = Math.max(0, plane.flight.vy); }
   }
   const band = inside ? inside.h.band : null;
@@ -829,7 +902,9 @@ function updateHazards(dt, t, kmh) {
     if (plane.flight.alt < band.lo - 3) { plane.flight.alt = band.lo - 3; plane.flight.vy = Math.max(0, plane.flight.vy); }
     if (plane.flight.alt > band.hi + 3) { plane.flight.alt = band.hi + 3; plane.flight.vy = Math.min(0, plane.flight.vy); }
   }
-  ceilingY = band && Number.isFinite(band.hi) ? GROUND_Y + band.hi : null;
+  // the camera stays under the cave ceiling (at the ship and where the camera is)
+  const roofs = [roofAtZ(z), roofAtZ(z + 22)].filter((r) => r != null);
+  ceilingY = roofs.length ? Math.min(...roofs) - 1.5 : null;
   // follow the bends; look at what's coming
   shipX += ((inside ? inside.x : chunks.length && chunks[chunks.length - 1].z0 > z - 60 ? 0 : 0) - shipX) * Math.min(1, dt * 2.5);
   const ahead = chunks.find((c) => c.deco && !c.seen && c.z0 < z && c.z0 > z - 90);
@@ -964,7 +1039,7 @@ function updateDogfight(dt, t, kmh) {
   else dfEvents(df.step(dt, { kmh }));
   if (df.tailing || df.state === 'loop') target = { lo: df.minK, hi: null, type: 'dogfight', attack: df.attackK, inS: 0 };
   if (df.state === 'tail' && !df.firing && t > dfNagAt) { dfNagAt = t + 14; callouts.dogfight('attack', df); speak(callouts.pop(t)); }
-  const r = dfView.update(dt, t, { x: shipX, y: GROUND_Y + plane.alt, z, speedU: plane.speed, ground: 0 });
+  const r = dfView.update(dt, t, { x: shipX, y: altY, z, speedU: plane.speed, ground: 0 });
   dfView.lastSpeedU = plane.speed;
   r.status = df.state === 'approach' ? `⚠ VILLAINS BEHIND! KEEP ABOVE ${df.minK}`
     : df.state === 'tail' ? (df.firing ? `UNDER FIRE! SPEED UP ABOVE ${df.minK}!` : df.hold > 0 ? `HOLD IT… ${Math.max(0, df.attackHoldS - df.hold).toFixed(1)}s` : `ABOVE ${df.minK} · PUSH TO ${df.attackK} TO LOOP`)
@@ -1025,4 +1100,4 @@ function updateSpeedHud(fresh, kmh) {
 }
 const tape = { max: 0 };
 
-window.__lab = { monitor, plane, jet, chunks, df, dfView, get target() { return target; }, get jetState() { return jetState; } };   // for debugging in the browser console
+window.__lab = { THREE, scene, renderer, camera, monitor, plane, jet, chunks, df, dfView, get target() { return target; }, get jetState() { return jetState; } };   // for debugging in the browser console
