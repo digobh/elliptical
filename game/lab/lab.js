@@ -3,25 +3,25 @@
 //   below "take off at" → on the runway; at "full altitude at" → max height.
 // Everything is shown on screen so the real machine data can be checked.
 
-import { pickAndConnect } from '../../src/ble/connect.js?v=59';
-import { SimulatedMachine } from '../../src/ble/simulator.js?v=59';
-import { describeError } from '../../src/errors.js?v=59';
-import { THREE, PAL } from '../assets/kit.js?v=59';
-import { AIRCRAFT } from '../assets/aircraft.js?v=59';
-import { SignalFilter, Aircraft } from './flight-model.js?v=59';
-import { flightPlan, PHASES } from './flight-plan.js?v=59';
-import { renderWorkoutMap } from './workout-map.js?v=59';
-import { Callouts } from './callouts.js?v=59';
-import { hazardsFor, bandFor, HazardMonitor } from './hazards.js?v=59';
-import { jitter } from '../assets/kit.js?v=59';
-import * as LIFE from './world-life.js?v=59';
-import { applyDuration, durationLimits } from '../../src/workout/duration.js?v=59';
-import { totalDuration } from '../../src/workout/circuits.js?v=59';
-import { CIRCUITS, pctToLevel } from '../../src/workout/circuits.js?v=59';
-import { WorkoutEngine } from '../../src/workout/engine.js?v=59';
-import { DIFFICULTIES, ceilingFor, applyDifficulty } from '../../src/workout/difficulty.js?v=59';
-import { Voice } from '../../src/ui/voice.js?v=59';
-import { VALLEY } from '../assets/valley.js?v=59';
+import { pickAndConnect } from '../../src/ble/connect.js?v=61';
+import { SimulatedMachine } from '../../src/ble/simulator.js?v=61';
+import { describeError } from '../../src/errors.js?v=61';
+import { THREE, PAL } from '../assets/kit.js?v=61';
+import { AIRCRAFT } from '../assets/aircraft.js?v=61';
+import { SignalFilter, Aircraft } from './flight-model.js?v=61';
+import { flightPlan, PHASES } from './flight-plan.js?v=61';
+import { renderWorkoutMap } from './workout-map.js?v=61';
+import { Callouts } from './callouts.js?v=61';
+import { hazardsFor, bandFor, HazardMonitor } from './hazards.js?v=61';
+import { jitter } from '../assets/kit.js?v=61';
+import * as LIFE from './world-life.js?v=61';
+import { applyDuration, durationLimits } from '../../src/workout/duration.js?v=61';
+import { totalDuration } from '../../src/workout/circuits.js?v=61';
+import { CIRCUITS, pctToLevel } from '../../src/workout/circuits.js?v=61';
+import { WorkoutEngine } from '../../src/workout/engine.js?v=61';
+import { DIFFICULTIES, ceilingFor, applyDifficulty } from '../../src/workout/difficulty.js?v=61';
+import { Voice } from '../../src/ui/voice.js?v=61';
+import { VALLEY } from '../assets/valley.js?v=61';
 
 const $ = (id) => document.getElementById(id);
 const log = (m) => { $('log').textContent = `${new Date().toLocaleTimeString()} ${m}\n${$('log').textContent}`.slice(0, 5000); };
@@ -121,9 +121,10 @@ const SKY = new THREE.Color(PAL.sky), CAVE_COL = new THREE.Color(0x2a2236);
 let caveDark = 0;
 scene.fog = new THREE.Fog(PAL.sky, 150, 520);
 const camera = new THREE.PerspectiveCamera(60, 1, 0.5, 1500);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a5a, 1.15));
+const hemi = new THREE.HemisphereLight(0xffffff, 0x8a7a5a, 1.15); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff2dd, 1.5); sun.position.set(-40, 80, 30); scene.add(sun);
 
+const matOf = (() => { const c = new Map(); return (col) => { if (!c.has(col)) c.set(col, new THREE.MeshLambertMaterial({ color: col, flatShading: true })); return c.get(col); }; })();
 const byId = (list, id) => list.find((a) => a.id === id);
 const asset = (id) => { const a = byId(AIRCRAFT, id) ?? byId(VALLEY, id); return { a, obj: a.build() }; };
 
@@ -132,6 +133,12 @@ const TILE = 600;
 const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 const FIELD = [0x8cc63f, 0x7ab83a, 0xa6cf4a, 0x5c9e3a, 0xd9c46a, 0x9fd05a].map((c) => new THREE.Color(c));
 const riverMat = new THREE.MeshLambertMaterial({ color: PAL.water, flatShading: true });
+// environments, from real landscapes: green valley farmland → red-rock desert
+// (before canyons) → alpine limestone mountains (before caves)
+const ENV = {
+  desert: { field: [0xd9a066, 0xc98a4f, 0xe2b77a, 0xb8703f, 0xe8c98a, 0xcf9455].map((c) => new THREE.Color(c)), sky: new THREE.Color(0x9ccdeb) },
+  mountain: { field: [0x7f9a5e, 0x6d8a52, 0x95a882, 0x5f7a4a, 0xa3a394, 0x7a8a6a].map((c) => new THREE.Color(c)), sky: new THREE.Color(0x76acd8) },
+};
 const tiles = [0, 1].map((i) => {
   const g = new THREE.Group();
   // patchwork fields (lots of edges that visibly rush past at speed)
@@ -146,6 +153,7 @@ const tiles = [0, 1].map((i) => {
     for (let v = 0; v < 3; v++) { col[(f + v) * 3] = c.r; col[(f + v) * 3 + 1] = c.g; col[(f + v) * 3 + 2] = c.b; }
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.userData.paint = { geo, idx: Array.from({ length: p.count / 3 }, (_, f) => Math.abs(Math.floor(p.getX(f * 3) / 40) * 7 + Math.floor(p.getZ(f * 3) / 30) * 13 + i * 5) % FIELD.length) };
   geo.computeVertexNormals();
   g.add(new THREE.Mesh(geo, groundMat));
   const river = new THREE.Mesh(new THREE.PlaneGeometry(26, TILE), riverMat); river.rotation.x = -Math.PI / 2; river.position.set(40, 0.05, 0); g.add(river);
@@ -179,13 +187,61 @@ for (let i = 0; i < 150; i++) {
   obj.position.set(side * far, 0, -Math.random() * 900 - 40);
   obj.scale.setScalar(id === 'mountain' ? 3 + Math.random() * 2 : 1 + Math.random() * 0.8);
   obj.rotation.y = Math.random() * Math.PI * 2;
+  obj.userData.kind = id;
   props.push(obj); scene.add(obj);
 }
+// desert props (buttes and cacti) and extra peaks, shown as the land changes
+const desertProps = [], mountainProps = [];
+for (let i = 0; i < 40; i++) {
+  const side = i % 2 ? 1 : -1;
+  let o;
+  if (i % 4 === 0) {   // a layered butte
+    o = new THREE.Group(); const hh = 20 + Math.random() * 30, w = 14 + Math.random() * 20;
+    [0xa9472b, 0xc8683a, 0xe0a46a].forEach((c, L) => { const m = new THREE.Mesh(jitter(new THREE.BoxGeometry(w - L * 2, hh / 3, w * 0.8 - L * 2, 2, 1, 2), 1.5, i + L), matOf(c)); m.position.y = hh / 6 + (L * hh) / 3; o.add(m); });
+    o.position.set(side * (60 + Math.random() * 160), 0, -Math.random() * 950);
+  } else {             // a cactus
+    o = new THREE.Group(); const m = new THREE.MeshLambertMaterial({ color: 0x5f8a3a, flatShading: true });
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.6, 5, 6), m); trunk.position.y = 2.5; o.add(trunk);
+    for (const s2 of [-1, 1]) { const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 2, 6), m); arm.position.set(s2 * 0.9, 3 + s2 * 0.5, 0); o.add(arm); }
+    o.position.set(side * (10 + Math.random() * 80), 0, -Math.random() * 950);
+  }
+  o.visible = false; desertProps.push(o); scene.add(o);
+}
+for (let i = 0; i < 18; i++) {
+  const { obj } = asset('mountain');
+  obj.scale.setScalar(3 + Math.random() * 3);
+  obj.position.set((i % 2 ? 1 : -1) * (70 + Math.random() * 150), 0, -Math.random() * 950);
+  obj.visible = false; mountainProps.push(obj); scene.add(obj);
+}
+const env = { desert: 0, mountain: 0, painted: -1 };
+const VALLEY_ONLY = new Set(['pine', 'oak', 'cabin', 'hill']);
+function updateEnv(dt) {
+  const want = target?.type === 'canyon' ? 'desert' : target?.type === 'cave' ? 'mountain' : null;
+  for (const k of ['desert', 'mountain']) env[k] += ((want === k ? 1 : 0) - env[k]) * Math.min(1, dt / 4);
+  // repaint the fields (a few times a second, only when it changed)
+  const key = Math.round(env.desert * 40) * 100 + Math.round(env.mountain * 40);
+  if (key !== env.painted) {
+    env.painted = key;
+    const tmp = new THREE.Color();
+    for (const g of tiles) {
+      const { geo, idx } = g.userData.paint; const col = geo.attributes.color.array;
+      for (let f = 0; f < idx.length; f++) {
+        tmp.copy(FIELD[idx[f]]).lerp(ENV.desert.field[idx[f]], env.desert).lerp(ENV.mountain.field[idx[f]], env.mountain);
+        for (let v = 0; v < 3; v++) { col[(f * 3 + v) * 3] = tmp.r; col[(f * 3 + v) * 3 + 1] = tmp.g; col[(f * 3 + v) * 3 + 2] = tmp.b; }
+      }
+      geo.attributes.color.needsUpdate = true;
+    }
+    riverMat.color.set(PAL.water).lerp(new THREE.Color(0x4a8fa0), env.desert * 0.5);
+    for (const p of props) if (VALLEY_ONLY.has(p.userData.kind)) p.visible = env.desert < 0.55;
+    for (const p of desertProps) p.visible = env.desert > 0.35;
+    for (const p of mountainProps) p.visible = env.mountain > 0.35;
+  }
+  return SKY.clone().lerp(ENV.desert.sky, env.desert).lerp(ENV.mountain.sky, env.mountain);
+}
 const clouds = [];
-for (let i = 0; i < 16; i++) {
-  const { obj } = asset('cloud');
-  obj.position.set((Math.random() - 0.5) * 300, 40 + Math.random() * 120, -Math.random() * 900);
-  obj.scale.setScalar(2 + Math.random() * 3);
+for (let i = 0; i < 22; i++) {
+  const obj = LIFE.softCloud(0.8 + Math.random() * 1.2);
+  obj.position.set((Math.random() - 0.5) * 360, 50 + Math.random() * 130, -Math.random() * 900);
   clouds.push(obj); scene.add(obj);
 }
 
@@ -234,7 +290,8 @@ function frame(now) {
   // the faster, the brighter and the wider the view; flame follows the speed
   const dark = hz.inCave ? 1 : 0;
   caveDark += (dark - caveDark) * Math.min(1, dt * 1.5);
-  scene.background.copy(SKY).lerp(CAVE_COL, caveDark); scene.fog.color.copy(scene.background);
+  scene.background.copy(updateEnv(dt)).lerp(CAVE_COL, caveDark); scene.fog.color.copy(scene.background);
+  hemi.intensity = 1.15 * (1 - caveDark * 0.7); sun.intensity = 1.5 * (1 - caveDark * 0.85);
   renderer.toneMappingExposure += ((0.8 + speedFrac * 0.65) * (1 - caveDark * 0.1) - renderer.toneMappingExposure) * Math.min(1, dt * 2);
   const fov = 58 + speedFrac * 22;
   if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 2); camera.updateProjectionMatrix(); }
@@ -244,7 +301,7 @@ function frame(now) {
   const dx = (shipX - jet.position.x) / Math.max(dt, 1e-3);
   jet.position.set(shipX, altY, z);
   jet.rotation.z += (Math.max(-0.6, Math.min(0.6, -dx * 0.05)) - jet.rotation.z) * Math.min(1, dt * 4);
-  headlight.position.set(shipX, altY + 4, z - 14); headlight.intensity = caveDark * 260;
+  headlight.position.set(shipX, altY + 4, z - 14); headlight.intensity = caveDark * 170;
   jet.userData.pitch = plane.pitch;
   jet.userData.grounded = onGround;
   jetState = monitor.exploding > 0 ? 'explode' : monitor.shield > 0 ? 'hit' : 'fly';
@@ -271,6 +328,8 @@ function frame(now) {
   // a fresh runway under you whenever you're down on the ground again far from the last one
   if (plane.onGround && plane.state === 'parked' && runway.position.z - RUNWAY > z) { runway.position.z = z; strip.position.z = z - 40; }
   for (const c of clouds) if (c.position.z > z + 40) c.position.z -= 950;
+  for (const p of desertProps) if (p.position.z > z + 60) p.position.z -= 1000;
+  for (const p of mountainProps) if (p.position.z > z + 60) p.position.z -= 1000;
 
   // chase camera, rising with the plane
   camY += (altY + 7 - camY) * Math.min(1, dt * 2);
@@ -372,11 +431,12 @@ $('w-voice').onchange = (e) => { cfg.voice = e.target.checked; save(); if (!cfg.
 window.addEventListener('resize', () => { if (workout) workout.map = renderWorkoutMap($('wmap'), workout.plan, { maxLevel: workout.range.max, hazards: workout.hazards }); else renderPreview(); });
 renderPreview();
 
+$('w-go2').onclick = () => $('w-go').onclick();
 $('w-go').onclick = () => {
   if (!machine) { $('w-sum').textContent = 'Connect the machine (or the simulator) first.'; return; }
   if (workout && !workout.finished) {
-    if (workout.engine.state === 'running') { workout.engine.pause(); $('w-go').textContent = 'Resume'; }
-    else { workout.engine.start(); $('w-go').textContent = 'Pause'; }
+    if (workout.engine.state === 'running') { workout.engine.pause(); $('w-go').textContent = 'Resume'; $('w-go2').textContent = '▶'; }
+    else { workout.engine.start(); $('w-go').textContent = 'Pause'; $('w-go2').textContent = '⏸'; }
     return;
   }
   const w = buildWorkout();
@@ -397,7 +457,7 @@ $('w-go').onclick = () => {
   });
   engine.addEventListener('state', (e) => {
     if (e.detail.state === 'finished' && !workout.stopping) {
-      workout.finished = true; $('w-go').textContent = 'Fly again';
+      workout.finished = true; $('w-go').textContent = 'Fly again'; $('w-go2').textContent = '↻';
       machine.setResistance(machine.range.min);
       callouts.finished(); speak(callouts.pop(performance.now() / 1000));
     }
@@ -407,6 +467,8 @@ $('w-go').onclick = () => {
   $('w-go').textContent = 'Pause';
   $('w-stop').hidden = false;
   $('w-pick').hidden = true; $('w-hud').hidden = false;
+  setFlying(true);
+  workout.map = renderWorkoutMap($('wmap'), w.plan, { maxLevel: w.range.max, hazards: workout.hazards });
   engine.start();   // inside the tap, so iOS lets the voice speak
 };
 $('w-stop').onclick = () => {
@@ -415,11 +477,17 @@ $('w-stop').onclick = () => {
   clearInterval(workout.timer); workout.engine.stop();
   workout = null;
   clearPassages();
+  setFlying(false);
   $('w-go').textContent = 'Fly this workout'; $('w-stop').hidden = true; $('w-skip').hidden = true; $('w-pick').hidden = false; $('w-hud').hidden = true;
   renderPreview();
 };
 
 let level_ = null;
+function setFlying(on) {
+  document.body.classList.toggle('flying', on);
+  window.scrollTo(0, 0);
+  requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+}
 /** Jump to time t in the workout (start of a part). */
 function jumpTo(t) {
   if (!workout || workout.finished) return;
@@ -447,7 +515,8 @@ function updateWorkoutHud() {
   const t = engine.elapsed, i = Math.max(0, engine.index);
   const sg = plan.segs[i];
   workout.map.setProgress(t);
-  $('w-phase').textContent = `${PHASES[sg.phase].icon} ${PHASES[sg.phase].label}`;
+  const hzNow = workout.hazards.find((h) => h.index === i);
+  $('w-phase').textContent = `${PHASES[sg.phase].icon} ${hzNow ? (hzNow.type === 'cave' ? 'Cave' : 'Canyon') : PHASES[sg.phase].label}`;
   $('w-phase').title = sg.label;
   $('w-lvl').textContent = engine.levelFor(i);
   $('w-left').textContent = fmtT(Math.max(0, sg.end - t));
@@ -508,34 +577,89 @@ function rock(mat, w, h, d, x, y, z) {
   const m = new THREE.Mesh(rockGeos[chunkN++ % 4], mat); m.scale.set(w, h, d); m.position.set(x, y, z); return m;
 }
 const DECOS = { canyon: ['arch', 'camp', 'climber', 'waterfall', 'bridge'], cave: ['bats', 'ring', 'bats', 'ring'] };
+// Real-world look: canyons are desert slot canyons cut into a plateau (layered
+// red/orange/cream rock, a river on the floor, like the US south-west); caves
+// are tunnels through a limestone mountain (grey rock, grass and peaks on top).
+// Both sit ON the ground: wide rock masses either side reach down to the valley
+// floor, a rocky slope leads up to the entrance and back down at the exit.
+const STRATA = [0xa9472b, 0xc8683a, 0xe0a46a, 0xb85a33, 0xeec894];
+const SIDE = 170;
+const plainBox = new THREE.BoxGeometry(1, 1, 1);
+function block(col, w, h, d, x, y, z, rough = false) {
+  const m = new THREE.Mesh(rough ? rockGeos[chunkN++ % 4] : plainBox, matOf(col));
+  m.scale.set(w, h, d); m.position.set(x, y, z); return m;
+}
+/** Sloping rock fan from the ground up to `h`, `len` long; slopes towards +z (dir 1, entry) or −z (dir −1, exit). */
+function ramp(col, width, h, len, dir) {
+  const shape = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(len, 0), new THREE.Vector2(0, h)]);
+  const geo = jitter(new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false, steps: 1 }), 1.2, 21);
+  geo.translate(0, 0, -width / 2); geo.rotateY(dir > 0 ? -Math.PI / 2 : Math.PI / 2);
+  return new THREE.Mesh(geo, matOf(col));
+}
+function addRamp(h, zEdge, x, dir) {
+  const cave = h.type === 'cave', W = cave ? 9 : 11, lo = GROUND_Y + h.band.lo - 1.5;
+  const len = Math.max(140, lo * 3.2);
+  const g = new THREE.Group();
+  g.add(ramp(cave ? 0x8a8478 : 0xd9a066, 2 * W + 70, lo, len, dir));
+  g.position.set(x, 0, zEdge);
+  scene.add(g);
+  const z0 = dir > 0 ? zEdge : zEdge - len, z1 = dir > 0 ? zEdge + len : zEdge;
+  chunks.push({ g, z0, z1, h, x, ramp: { lo, len, dir, zEdge } });
+}
 function buildChunk(h, zFront) {
   const g = new THREE.Group();
   const cave = h.type === 'cave', W = cave ? 9 : 11, b = h.band;
   const lo = GROUND_Y + b.lo, hi = cave ? GROUND_Y + b.hi : null;
-  const top = cave ? hi + 34 : Math.max(lo + 80, cfg.maxalt + 40);
-  const wall = cave ? M.cave : M.canyon, dark = cave ? M.caveDark : M.canyonDark;
+  const top = cave ? hi + 55 : Math.max(lo + 90, GROUND_Y + cfg.maxalt + 45);
   const wob = () => (Math.random() - 0.5) * 2;
   const k = h.chunks = (h.chunks ?? 0) + 1;
   for (const s of [-1, 1]) {
-    g.add(rock(chunkN % 2 ? wall : dark, 10, top, CH + 1, s * (W + 5 + wob() * 0.6), top / 2 - 1, 0));
-    g.add(rock(dark, 4, top * 0.6, CH * 0.6, s * (W + 1 + Math.random()), top * 0.3, wob() * 4));
+    // the rock mass either side, down to the ground and far out (no floating walls)
+    g.add(block(cave ? 0x77736a : STRATA[4], SIDE, top, CH + 0.5, s * (W + 6 + SIDE / 2), top / 2, 0));
+    if (cave) {
+      g.add(block(0x6d8a52, SIDE + 12, 2, CH + 0.5, s * (W + SIDE / 2), top + 1, 0));                     // grass on top
+      g.add(block(chunkN % 2 ? 0x9a958a : 0x85806f, 8, top, CH + 1, s * (W + 4 + wob() * 0.5), top / 2, 0, true));
+    } else {
+      // layered rock bands (strata), each one sticking out a little differently: ledges
+      const layers = STRATA.length; let y0 = 0;
+      for (let L = 0; L < layers; L++) {
+        const hh = top / layers + (L === layers - 1 ? 0 : 0);
+        g.add(block(STRATA[L], 9, hh + 0.6, CH + 1, s * (W + 4.5 + wob() * 1.2), y0 + hh / 2, 0, true));
+        y0 += hh;
+      }
+    }
+    // guide lights: orange = floor limit, cyan = ceiling limit
     const l = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, CH * 0.7), M.low); l.position.set(s * (W - 0.2), lo, 0); g.add(l);
     if (cave) { const u = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, CH * 0.7), M.high); u.position.set(s * (W - 0.2), hi, 0); g.add(u); }
   }
-  g.add(rock(dark, 2 * W + 4, lo - 1.5, CH + 1, 0, (lo - 1.5) / 2 - 1, 0));
-  for (let i = 0; i < 4; i++) {
-    const sp = new THREE.Mesh(spikeGeo, wall); const hh = 2 + Math.random() * 4;
+  // the floor: solid rock from the ground up, a stream on top, boulders
+  g.add(block(cave ? 0x5e5a52 : 0xc98a4f, 2 * W + 14, lo - 1.5, CH + 0.5, 0, (lo - 1.5) / 2, 0));
+  g.add(block(cave ? 0x2a5a6a : PAL.water, cave ? 3 : 5, 0.3, CH + 0.5, wob() * 1.5, lo - 1.4, 0));
+  for (let i = 0; i < 3; i++) {
+    const sp = new THREE.Mesh(spikeGeo, matOf(cave ? 0x77736a : 0xb8703f)); const hh = 1.5 + Math.random() * 3.5;
     sp.scale.set(1.2 + Math.random(), hh, 1.2 + Math.random()); sp.position.set(wob() * (W - 2), lo - 1.5 + hh / 2 - 0.5, wob() * CH / 2); g.add(sp);
   }
   if (cave) {
-    g.add(rock(dark, 2 * W + 6, 34, CH + 1, 0, hi + 1.5 + 17, 0));
+    // the mountain closes over you: ceiling up to the summit, stalactites, crystals
+    g.add(block(0x77736a, 2 * W + 14, top - hi - 1.5, CH + 0.5, 0, hi + 1.5 + (top - hi - 1.5) / 2, 0));
+    g.add(block(0x6d8a52, 2 * W + 14, 2, CH + 0.5, 0, top + 1, 0));
     for (let i = 0; i < 4; i++) {
-      const st = new THREE.Mesh(spikeGeo, wall); const hh = 2 + Math.random() * 4;
+      const st = new THREE.Mesh(spikeGeo, matOf(0x8a8478)); const hh = 2 + Math.random() * 4;
       st.scale.set(1 + Math.random(), -hh, 1 + Math.random()); st.position.set(wob() * (W - 2), hi + 1.5 - hh / 2 + 0.5, wob() * CH / 2); g.add(st);
     }
     for (let i = 0; i < 2; i++) { const c = new THREE.Mesh(crystalGeo, M.crystal); c.scale.set(0.6, 1.6, 0.6); c.position.set((i ? 1 : -1) * (W - 0.8), lo + Math.random() * (hi - lo), wob() * CH / 2); c.rotation.z = (i ? 1 : -1) * 0.5; g.add(c); }
+    // peaks and pines on the mountain above
+    if (k % 3 === 1) {
+      const ph = 60 + Math.random() * 40, px = wob() * 40;
+      const pk = new THREE.Mesh(jitter(new THREE.ConeGeometry(70, ph, 6), 4, k), matOf(0x7d8a6a)); pk.position.set(px, top + ph / 2, 0); g.add(pk);
+      const snow = new THREE.Mesh(new THREE.ConeGeometry(70 * 0.3, ph * 0.3, 6), matOf(PAL.snow)); snow.position.set(px, top + ph * 0.85 + 0.5, 0); g.add(snow);
+    }
+    for (let i = 0; i < 2; i++) { const { obj } = asset('pine'); obj.scale.setScalar(2.5); obj.position.set((Math.random() < 0.5 ? -1 : 1) * (W + 10 + Math.random() * 60), top + 2, wob() * CH / 2); g.add(obj); }
+  } else if (k % 2 === 0) {
+    // desert scrub on the mesa tops
+    for (const s of [-1, 1]) { const c = new THREE.Mesh(spikeGeo, matOf(0x7a8a3a)); c.scale.set(1.5, 2.5, 1.5); c.position.set(s * (W + 12 + Math.random() * 40), top + 1, wob() * CH / 2); g.add(c); }
   }
-  // something to see every 5th chunk
+  // something to see every 8th chunk
   let deco = null;
   if (k % 8 === 3) {
     const list = DECOS[h.type]; deco = list[(h.decoN = (h.decoN ?? Math.floor(Math.random() * list.length)) + 1) % list.length];
@@ -556,6 +680,8 @@ function buildChunk(h, zFront) {
   g.position.set(x, 0, zFront + CH / 2);
   scene.add(g);
   chunks.push({ g, z0: zFront, z1: zFront + CH, h, x, deco, seen: false });
+  if (k === 1) addRamp(h, zFront + CH, x, 1);         // slope up to the entrance
+  h.last = { z0: zFront, x };
 }
 /** The safe window of a passage, around your recent average speed. */
 function setBand(h, kmh = smoothKmh) {
@@ -593,7 +719,7 @@ function updateHazards(dt, t, kmh) {
   const v = Math.max(plane.speed, 20);
   while (z - nextChunkZ < AHEAD) {
     const tAt = clock + (z - nextChunkZ) / v;
-    for (const x of list) if (x.building && tAt >= x.end) { x.building = false; x.built = true; }
+    for (const x of list) if (x.building && tAt >= x.end) { x.building = false; x.built = true; if (x.last) addRamp(x, x.last.z0, x.last.x, -1); }
     const h = list.find((x) => x.band && !x.built && (x.building || (tAt >= x.start && tAt < x.end)));
     if (h && (workout ? workout.engine.state === 'running' : true)) { h.building = true; buildChunk(h, nextChunkZ - CH); }
     nextChunkZ -= CH;
@@ -602,7 +728,13 @@ function updateHazards(dt, t, kmh) {
     const g = chunks[i].g; scene.remove(g); chunks.splice(i, 1);
     for (let j = animated.length - 1; j >= 0; j--) if (animated[j].chunk === g) animated.splice(j, 1);
   }
-  const inside = chunks.find((c) => z <= c.z1 && z > c.z0);
+  const inside = chunks.find((c) => !c.ramp && z <= c.z1 && z > c.z0);
+  const onRamp = chunks.find((c) => c.ramp && z <= c.z1 && z > c.z0);
+  if (onRamp && !plane.onGround) {
+    const r = onRamp.ramp, f = r.dir > 0 ? 1 - (z - r.zEdge) / r.len : 1 - (r.zEdge - z) / r.len;
+    const floor = Math.max(0, f) * r.lo - GROUND_Y + 2;
+    if (plane.flight.alt < floor) { plane.flight.alt = floor; plane.flight.vy = Math.max(0, plane.flight.vy); }
+  }
   const band = inside ? inside.h.band : null;
   if (band && !plane.onGround) {
     if (plane.flight.alt < band.lo - 3) { plane.flight.alt = band.lo - 3; plane.flight.vy = Math.max(0, plane.flight.vy); }

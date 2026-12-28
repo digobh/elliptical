@@ -2,7 +2,7 @@
 // (not random), so the mission map shows exactly what you'll fly through and
 // the game can raise the resistance for take-off and before each ridge.
 
-import { CONFIG, biomeFor, isHardSeg } from './rules.js?v=59';
+import { CONFIG, biomeFor, isHardSeg } from './rules.js?v=61';
 
 /** (Retired) take-off resistance: level 6 on a 16-level machine. Kept for reference; no longer applied –
  * take-off now happens at the warm-up level, like a real plane picking up speed on the runway. */

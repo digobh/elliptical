@@ -17,10 +17,13 @@
     .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .stage { position: relative; }
     canvas { width: 100%; height: 56dvh; display: block; border-radius: 12px; background: #4fb3ff; }
-    .hud { position: absolute; left: 8px; right: 8px; top: 8px; display: grid; grid-template-columns: 1fr 1.5fr 1fr; align-items: start; gap: 6px; pointer-events: none; }
-    .hud div { background: #000a; border-radius: 10px; padding: 6px 8px; text-align: center; }
-    .hud b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; line-height: 1.1; }
-    .hud span { font-size: 11px; color: var(--dim); }
+    .hud { position: absolute; left: 8px; top: 8px; display: flex; gap: 6px; align-items: flex-start; pointer-events: none; }
+    .hud .spd { background: #000a; border-radius: 10px; padding: 3px 10px; display: grid; grid-template-columns: auto auto; column-gap: 4px; align-items: baseline; }
+    .hud .spd b { font-size: 28px; font-variant-numeric: tabular-nums; line-height: 1.05; }
+    .hud .spd span { font-size: 11px; color: var(--dim); }
+    .hud .spd em:empty { display: none; }
+    .mini-stats { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: #fffc; text-shadow: 0 1px 2px #000; padding-top: 3px; }
+    .mini-stats b { font-variant-numeric: tabular-nums; }
     .state { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; font-weight: 700; font-size: 16px; text-shadow: 0 2px 4px #000; pointer-events: none; }
     .raw { font-family: ui-monospace, monospace; font-size: 12px; color: var(--yellow); margin: 8px 0; min-height: 1.4em; }
     .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-top: 10px; }
@@ -29,19 +32,28 @@
     label.sl input { grid-column: 1 / -1; width: 100%; accent-color: var(--yellow); }
     select { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
     .lvl { font-size: 22px; font-weight: 700; min-width: 2ch; text-align: center; }
-    .whud { display: grid; grid-template-columns: 1.5fr 0.7fr 1fr 1fr; gap: 6px; margin-bottom: 6px; }
-    .whud div { background: var(--bg); border-radius: 8px; padding: 4px 6px; text-align: center; overflow: hidden; }
-    .whud b { display: block; font-size: 15px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-variant-numeric: tabular-nums; }
-    .whud span { font-size: 10px; color: var(--dim); }
+    .whud { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--dim); white-space: nowrap; }
+    .whud b { color: var(--text); font-variant-numeric: tabular-nums; }
+    .whud > b { overflow: hidden; text-overflow: ellipsis; }
+    .wbtns { margin-left: auto; display: flex; gap: 4px; }
+    button.mini { padding: 3px 9px; font-size: 14px; border-radius: 8px; }
+    /* flying: workout map on top, the flight below, everything else out of the way */
+    body.flying .wrap { height: 100dvh; display: flex; flex-direction: column; padding: 6px 8px; max-width: none; }
+    body.flying .wrap > :not(#workout):not(.stage) { display: none; }
+    body.flying #workout { margin: 0 0 6px; padding: 6px 8px; }
+    body.flying #workout > :not(#w-hud):not(#wmap) { display: none; }
+    body.flying .wmap { height: 78px; margin-top: 4px; }
+    body.flying .stage { flex: 1; min-height: 0; }
+    body.flying canvas { height: 100%; }
+    body.flying .gauge { top: 60px; }
     .wmap { width: 100%; height: 170px; display: block; margin-top: 6px; }
     .sum { font-size: 12px; color: var(--dim); margin-top: 4px; }
     .legend { font-size: 12px; color: var(--dim); margin-top: 8px; }
     .legend summary { cursor: pointer; color: #7fd3ff; }
     .rollbar { position: absolute; left: 20%; right: 20%; bottom: 40px; height: 6px; background: #0006; border-radius: 3px; overflow: hidden; pointer-events: none; }
     .rollbar i { display: block; height: 100%; width: 0; background: var(--yellow); }
-    .hud .spd { background: #000c; outline: 2px solid transparent; }
-    .hud .spd b { font-size: 38px; }
-    .hud .spd em { display: block; font-style: normal; font-weight: 800; font-size: 13px; color: var(--yellow); min-height: 1.2em; }
+    .hud .spd { outline: 2px solid transparent; }
+    .hud .spd em { grid-column: 1 / -1; display: block; font-style: normal; font-weight: 800; font-size: 12px; color: var(--yellow); }
     .hud .spd.ok { outline-color: var(--green); } .hud .spd.ok b { color: var(--green); }
     .hud .spd.bad { outline-color: var(--red); } .hud .spd.bad b { color: var(--red); }
     .gauge { position: absolute; right: 10px; top: 110px; bottom: 60px; width: 16px; background: #0007; border-radius: 8px; pointer-events: none; }
@@ -76,15 +88,13 @@
       <label id="w-time-row" class="sl" style="width:100%;margin:4px 0 0"><span>Total time</span><b id="w-time-v"></b><input id="w-time" type="range"></label>
       <div id="w-fixed" class="sum" hidden>Fixed protocol – its time can't be changed.</div></div>
     <div id="w-hud" class="whud" hidden>
-      <div><b id="w-phase">–</b><span>NOW</span></div>
-      <div><b id="w-lvl">–</b><span>LEVEL</span></div>
-      <div><b id="w-left">–</b><span>LEFT IN PART</span></div>
-      <div><b id="w-total">–</b><span>WORKOUT LEFT</span></div>
+      <b id="w-phase">–</b><span>L<b id="w-lvl">–</b></span><span>part <b id="w-left">–</b></span><span>left <b id="w-total">–</b></span>
+      <span class="wbtns"><button id="w-go2" class="mini" title="Pause / resume">⏸</button><button id="w-skip" class="mini" title="Next part" hidden>⏭</button><button id="w-stop" class="mini" title="Stop" hidden>✕</button></span>
     </div>
     <svg id="wmap" class="wmap"></svg>
     <div id="w-sum" class="sum"></div>
-    <div class="row" style="margin-top:8px"><button id="w-go" class="primary">Fly this workout</button><button id="w-skip" hidden>⏭ Next part</button><button id="w-stop" hidden>Stop</button></div>
-    <div class="sum">During the flight, tap a part on the map to jump to it.</div>
+    <div class="row" style="margin-top:8px"><button id="w-go" class="primary">Fly this workout</button></div>
+    <div class="sum hint">During the flight, tap a part on the map to jump to it.</div>
     <details class="legend"><summary>How to read the map</summary>
       Bars = resistance level over time (blue warm-up, orange work, green recovery, purple cool-down).
       Top strip = what the plane does: 🛫 take-off, ↗ climb (level goes up), → cruise, ↘ descent (level goes down), 〰 glide (recovery), 🛬 landing (cool-down).
@@ -96,9 +106,8 @@
   <div class="stage">
     <canvas id="c"></canvas>
     <div class="hud">
-      <div><b id="v-alt">0</b><span>ALTITUDE m</span></div>
-      <div class="spd"><b id="v-speed">–</b><span>SPEED km/h</span><em id="v-target"></em></div>
-      <div><b id="v-cad">–</b><span>CADENCE</span></div>
+      <div class="spd"><b id="v-speed">–</b><span>km/h</span><em id="v-target"></em></div>
+      <div class="mini-stats"><span><b id="v-alt">0</b> m</span><span><b id="v-cad">–</b> spm</span></div>
     </div>
     <div id="v-state" class="state">ON THE RUNWAY</div>
     <div class="rollbar"><i id="roll"></i></div>
@@ -141,6 +150,6 @@
 
   <div class="card"><h2>Log</h2><div id="log" class="log"></div></div>
 </div>
-<script type="module" src="lab.js?v=59"></script>
+<script type="module" src="lab.js?v=61"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
 // arches, bats and crystal gates in caves, lakes in the valley.
 // Each builder returns a THREE.Group; `animate(t, dt)` (if any) lives in userData.
 
-import { THREE, PAL, part, jitter } from '../assets/kit.js?v=59';
+import { THREE, PAL, part, jitter } from '../assets/kit.js?v=61';
 
 const flapWing = (w, side, t, speed = 9, amp = 0.6) => { w.rotation.z = side * Math.sin(t * speed) * amp; };
 
@@ -168,5 +168,42 @@ export function lake(r = 30) {
   g.add(part(jitter(new THREE.CircleGeometry(r * 1.12, 9), 0.6, 2), PAL.sand, { rot: [-Math.PI / 2, 0, 0], pos: [0, 0.02, 0] }));
   g.add(part(jitter(new THREE.CircleGeometry(r, 9), 0.6, 3), PAL.water, { rot: [-Math.PI / 2, 0, 0], pos: [0, 0.08, 0] }));
   g.add(part(jitter(new THREE.CircleGeometry(r * 0.55, 7), 0.4, 4), PAL.waterDeep, { rot: [-Math.PI / 2, 0, 0], pos: [r * 0.1, 0.12, 0] }));
+  return g;
+}
+
+// ---------------------------------------------------------------- soft clouds
+// Real volumetric rendering (ray-marching) is too heavy for a phone, so clouds
+// are built from overlapping soft, see-through puffs that always face the
+// camera: they read as fluffy volumes, let the sky show through at the edges,
+// and fade into the fog.
+let puffTex = null;
+function puffTexture() {
+  if (puffTex) return puffTex;
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  // a few offset blobs for a lumpy, natural edge
+  for (const [cx, cy, r, a] of [[64, 66, 58, 0.9], [44, 70, 36, 0.6], [86, 62, 38, 0.6], [62, 48, 34, 0.5]]) {
+    const g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(0.55, `rgba(255,255,255,${a * 0.55})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  }
+  puffTex = new THREE.CanvasTexture(c);
+  puffTex.colorSpace = THREE.SRGBColorSpace;
+  return puffTex;
+}
+export function softCloud(size = 1) {
+  const g = new THREE.Group();
+  const n = 7 + Math.floor(Math.random() * 6);
+  for (let i = 0; i < n; i++) {
+    const shade = 0.82 + Math.random() * 0.18;
+    const low = i < n / 3;   // flatter, greyer underside
+    const m = new THREE.SpriteMaterial({ map: puffTexture(), transparent: true, depthWrite: false, opacity: 0.55 + Math.random() * 0.3,
+      color: new THREE.Color(shade, shade, low ? shade * 0.98 : 1).multiplyScalar(low ? 0.88 : 1) });
+    const s = new THREE.Sprite(m);
+    const r = (6 + Math.random() * 7) * size;
+    s.scale.set(r * 1.6, r, 1);
+    s.position.set((Math.random() - 0.5) * 22 * size, (low ? -2 : Math.random() * 4) * size, (Math.random() - 0.5) * 10 * size);
+    g.add(s);
+  }
   return g;
 }
