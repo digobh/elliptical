@@ -3,7 +3,7 @@
 // arches, bats and crystal gates in caves, lakes in the valley.
 // Each builder returns a THREE.Group; `animate(t, dt)` (if any) lives in userData.
 
-import { THREE, PAL, part, jitter } from '../assets/kit.js?v=68';
+import { THREE, PAL, part, jitter } from '../assets/kit.js?v=70';
 
 const flapWing = (w, side, t, speed = 9, amp = 0.6) => { w.rotation.z = side * Math.sin(t * speed) * amp; };
 

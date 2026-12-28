@@ -3,28 +3,28 @@
 //   below "take off at" → on the runway; at "full altitude at" → max height.
 // Everything is shown on screen so the real machine data can be checked.
 
-import { pickAndConnect } from '../../src/ble/connect.js?v=68';
-import { SimulatedMachine } from '../../src/ble/simulator.js?v=68';
-import { describeError } from '../../src/errors.js?v=68';
-import { THREE, PAL } from '../assets/kit.js?v=68';
-import { AIRCRAFT } from '../assets/aircraft.js?v=68';
-import { SignalFilter, Aircraft } from './flight-model.js?v=68';
-import { flightPlan, PHASES } from './flight-plan.js?v=68';
-import { renderWorkoutMap } from './workout-map.js?v=68';
-import { Callouts } from './callouts.js?v=68';
-import { hazardsFor, bandFor, HazardMonitor } from './hazards.js?v=68';
-import { jitter } from '../assets/kit.js?v=68';
-import * as LIFE from './world-life.js?v=68';
-import { applyDuration, durationLimits } from '../../src/workout/duration.js?v=68';
-import { totalDuration } from '../../src/workout/circuits.js?v=68';
-import { CIRCUITS, pctToLevel } from '../../src/workout/circuits.js?v=68';
-import { WorkoutEngine } from '../../src/workout/engine.js?v=68';
-import { DIFFICULTIES, ceilingFor, applyDifficulty } from '../../src/workout/difficulty.js?v=68';
-import { Voice } from '../../src/ui/voice.js?v=68';
-import { VALLEY } from '../assets/valley.js?v=68';
-import { Sfx } from './sfx.js?v=68';
-import { Dogfight, plateausFor, dogfightSpeeds } from './dogfight.js?v=68';
-import { DogfightView } from './dogfight-view.js?v=68';
+import { pickAndConnect } from '../../src/ble/connect.js?v=70';
+import { SimulatedMachine } from '../../src/ble/simulator.js?v=70';
+import { describeError } from '../../src/errors.js?v=70';
+import { THREE, PAL } from '../assets/kit.js?v=70';
+import { AIRCRAFT } from '../assets/aircraft.js?v=70';
+import { SignalFilter, Aircraft } from './flight-model.js?v=70';
+import { flightPlan, PHASES } from './flight-plan.js?v=70';
+import { renderWorkoutMap } from './workout-map.js?v=70';
+import { Callouts } from './callouts.js?v=70';
+import { hazardsFor, bandFor, HazardMonitor, BANDS } from './hazards.js?v=70';
+import { jitter } from '../assets/kit.js?v=70';
+import * as LIFE from './world-life.js?v=70';
+import { applyDuration, durationLimits } from '../../src/workout/duration.js?v=70';
+import { totalDuration } from '../../src/workout/circuits.js?v=70';
+import { CIRCUITS, pctToLevel } from '../../src/workout/circuits.js?v=70';
+import { WorkoutEngine } from '../../src/workout/engine.js?v=70';
+import { DIFFICULTIES, ceilingFor, applyDifficulty } from '../../src/workout/difficulty.js?v=70';
+import { Voice } from '../../src/ui/voice.js?v=70';
+import { VALLEY } from '../assets/valley.js?v=70';
+import { Sfx } from './sfx.js?v=70';
+import { Dogfight, plateausFor, dogfightSpeeds } from './dogfight.js?v=70';
+import { DogfightView } from './dogfight-view.js?v=70';
 
 const $ = (id) => document.getElementById(id);
 const log = (m) => { $('log').textContent = `${new Date().toLocaleTimeString()} ${m}\n${$('log').textContent}`.slice(0, 5000); };
@@ -819,6 +819,8 @@ function buildChunk(h, zFront, Sa, Sb, kind) {
 
 // ---- where the passage is, at a given z: shift, floor, ceiling; and the hole in the ground above it
 let exitFrom = null;
+const pass = { h: null, off: 0, lockAt: 0 };   // height normalisation inside a passage (m)
+const SETTLE_S = 4;
 const chunkAt = (zz) => chunks.find((c) => zz <= c.z1 && zz > c.z0);
 /** How far the world is drawn below speed-height at zz (0 in the open). */
 function shiftAt(zz) { const c = chunkAt(zz); return c ? c.Sa + (c.Sb - c.Sa) * ((c.z1 - zz) / CH) : stage.S; }
@@ -844,7 +846,7 @@ function updateStage(dt, t) {
 }
 /** Where the plane is drawn (m above ground level) for a speed-height alt. */
 function renderAlt(alt) {
-  if (chunkAt(z)) return alt - shiftAt(z);
+  if (chunkAt(z)) return alt + pass.off - shiftAt(z);
   const S = stage.S * Math.min(1, Math.max(0, alt / 30));    // fades out near the ground: take-off and landing stay real
   return Math.max(alt - S, Math.min(alt, 8));
 }
@@ -868,12 +870,15 @@ function updateHole() {
 }
 /** The safe window of a passage, around your recent average speed. */
 function setBand(h, kmh = smoothKmh) {
-  const ref = avgKmh ?? (kmh > 0.5 ? kmh : cfg.full * 0.6);
+  const ref = kmh > 0.5 ? kmh : avgKmh ?? cfg.full * 0.6;     // the pace you're riding now
   h.band = bandFor(h.type, altFor(ref), { difficulty: cfg.diff, minAlt: MIN_CRUISE, maxAlt: cfg.maxalt });
+  // the middle of the passage: where you fly if you keep the pace you go in with
+  h.mid = h.type === 'cave' ? (h.band.lo + h.band.hi) / 2 : h.band.lo + BANDS.canyon[cfg.diff];
   h.loK = kmhFor(h.band.lo); h.hiK = Number.isFinite(h.band.hi) ? kmhFor(h.band.hi) : null;
   h.target = h.hiK != null ? half((h.loK + h.hiK) / 2) : half(h.loK + 1);
 }
 function clearPassages() {
+  pass.off = 0; pass.h = null;
   for (const c of chunks) scene.remove(c.g);
   chunks.length = 0; nextChunkZ = null; exitFrom = null; updateHole();
   for (let i = animated.length - 1; i >= 0; i--) if (animated[i].chunk) animated.splice(i, 1);
@@ -920,15 +925,33 @@ function updateHazards(dt, t, kmh) {
   updateHole();
   const inside = chunks.find((c) => c.kind === 'band' && z <= c.z1 && z > c.z0);
   const here = chunkAt(z);
+  // Normalise your height to the passage: on the way in (and for the first
+  // seconds inside, while the new resistance settles) you're put in the middle
+  // of it whatever your pace; after that only CHANGES in your speed move you –
+  // slow down and you sink to the floor, speed up (in a cave) and you hit the roof.
+  const ph = here && here.kind !== 'exit' ? here.h : null;
+  if (ph && ph.band) {
+    if (pass.h !== ph) { pass.h = ph; pass.lockAt = ph.start + SETTLE_S; }
+    if (clock < pass.lockAt) pass.off += (ph.mid - plane.alt - pass.off) * Math.min(1, dt / 1.2);
+    // the speeds that keep you inside, for the HUD and the voice
+    ph.loK = kmhFor(ph.band.lo - pass.off); ph.hiK = Number.isFinite(ph.band.hi) ? kmhFor(ph.band.hi - pass.off) : null;
+    ph.target = ph.hiK != null ? half((ph.loK + ph.hiK) / 2) : half(ph.loK + 1);
+  } else {
+    pass.off += (0 - pass.off) * Math.min(1, dt / 2); if (Math.abs(pass.off) < 0.1) { pass.off = 0; pass.h = null; }
+  }
+  const effAlt = plane.alt + pass.off;
   if (here && here.kind !== 'band' && !plane.onGround) {
     // in the dive / climb-out gully: skim the floor rather than go through it
-    const S = shiftAt(z), floor = floorAtZ(z) + 2.5 - GROUND_Y + S;
+    const S = shiftAt(z), floor = floorAtZ(z) + 2.5 - GROUND_Y + S - pass.off;
     if (plane.flight.alt < floor) { plane.flight.alt = floor; plane.flight.vy = Math.max(0, plane.flight.vy); }
   }
   const band = inside ? inside.h.band : null;
   if (band && !plane.onGround) {
-    if (plane.flight.alt < band.lo - 3) { plane.flight.alt = band.lo - 3; plane.flight.vy = Math.max(0, plane.flight.vy); }
-    if (plane.flight.alt > band.hi + 3) { plane.flight.alt = band.hi + 3; plane.flight.vy = Math.min(0, plane.flight.vy); }
+    if (effAlt < band.lo - 3) { plane.flight.alt = band.lo - 3 - pass.off; plane.flight.vy = Math.max(0, plane.flight.vy); }
+    if (effAlt > band.hi + 3) { plane.flight.alt = band.hi + 3 - pass.off; plane.flight.vy = Math.min(0, plane.flight.vy); }
+    // a canyon has no roof, but you stay between its walls: going faster doesn't lift you out over the rim
+    const rim = band.lo + CANYON_DEPTH - 6;
+    if (!Number.isFinite(band.hi) && effAlt > rim) { plane.flight.alt = rim - pass.off; plane.flight.vy = Math.min(0, plane.flight.vy); }
   }
   // the camera stays under the cave ceiling (at the ship and where the camera is)
   const roofs = [roofAtZ(z), roofAtZ(z + 22)].filter((r) => r != null);
@@ -938,8 +961,8 @@ function updateHazards(dt, t, kmh) {
   const ahead = chunks.find((c) => c.deco && !c.seen && c.z0 < z && c.z0 > z - 90);
   if (ahead) { ahead.seen = true; callouts.sight(ahead.deco, t); speak(callouts.pop(t)); }
   if (inside && t - lastChatAt > 12 && monitor.status === 'ok' && monitor.inFor > 6) { lastChatAt = t; callouts.chatter(inside.h.type); speak(callouts.pop(t)); }
-  for (const e of monitor.step(dt, { band, alt: plane.alt, moving: kmh > 0.5 && !plane.onGround })) {
-    if (e === 'respawn') { const a = monitor.respawnAlt(); if (a != null) { plane.flight.alt = a; plane.flight.vy = 0; } }
+  for (const e of monitor.step(dt, { band, alt: plane.alt + pass.off, moving: kmh > 0.5 && !plane.onGround })) {
+    if (e === 'respawn') { const a = monitor.respawnAlt(); if (a != null) { plane.flight.alt = a - pass.off; plane.flight.vy = 0; } }
     if (e === 'crash') { $('flash').classList.remove('on'); void $('flash').offsetWidth; $('flash').classList.add('on'); navigator.vibrate?.([150, 60, 150]); }
     if (e === 'clear') { df.points += monitor.runCrashes === 0 ? 50 : 20; updateScoreHud(); toast(`✓ +${monitor.runCrashes === 0 ? 50 : 20}`); }
     if (e === 'clean' || (e === 'enter' && workout)) continue;     // in a workout the part's announcement covers the entry
@@ -951,6 +974,12 @@ function updateHazards(dt, t, kmh) {
   $('score').textContent = monitor.crashes || monitor.cleared || df.kills ? `passages ${monitor.cleared} · crashes ${monitor.crashes}${df.kills ? ` · villains ${df.kills * 2}` : ''}` : '';
   // the speed to hold: inside a passage, or the next one once announced
   const next = list.find((x) => x.band && !x.built && clock < x.end);
+  // until you're in, the window you see/hear follows the pace you're riding (it's normalised on the way in)
+  if (next && pass.h !== next && !inside) {
+    const o = next.mid - plane.alt;
+    next.loK = kmhFor(next.band.lo - o); next.hiK = Number.isFinite(next.band.hi) ? kmhFor(next.band.hi - o) : null;
+    next.target = next.hiK != null ? half((next.loK + next.hiK) / 2) : half(next.loK + 1);
+  }
   const showH = inside?.h ?? next;
   target = showH ? { lo: showH.loK, hi: showH.hiK, type: showH.type, inS: inside ? 0 : Math.max(0, showH.start - clock) } : null;
   const win = (h) => (h.hiK != null ? `${h.loK}–${h.hiK} ${unit}` : `ABOVE ${h.loK} ${unit}`);
