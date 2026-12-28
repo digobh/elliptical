@@ -3,25 +3,25 @@
 //   below "take off at" → on the runway; at "full altitude at" → max height.
 // Everything is shown on screen so the real machine data can be checked.
 
-import { pickAndConnect } from '../../src/ble/connect.js?v=62';
-import { SimulatedMachine } from '../../src/ble/simulator.js?v=62';
-import { describeError } from '../../src/errors.js?v=62';
-import { THREE, PAL } from '../assets/kit.js?v=62';
-import { AIRCRAFT } from '../assets/aircraft.js?v=62';
-import { SignalFilter, Aircraft } from './flight-model.js?v=62';
-import { flightPlan, PHASES } from './flight-plan.js?v=62';
-import { renderWorkoutMap } from './workout-map.js?v=62';
-import { Callouts } from './callouts.js?v=62';
-import { hazardsFor, bandFor, HazardMonitor } from './hazards.js?v=62';
-import { jitter } from '../assets/kit.js?v=62';
-import * as LIFE from './world-life.js?v=62';
-import { applyDuration, durationLimits } from '../../src/workout/duration.js?v=62';
-import { totalDuration } from '../../src/workout/circuits.js?v=62';
-import { CIRCUITS, pctToLevel } from '../../src/workout/circuits.js?v=62';
-import { WorkoutEngine } from '../../src/workout/engine.js?v=62';
-import { DIFFICULTIES, ceilingFor, applyDifficulty } from '../../src/workout/difficulty.js?v=62';
-import { Voice } from '../../src/ui/voice.js?v=62';
-import { VALLEY } from '../assets/valley.js?v=62';
+import { pickAndConnect } from '../../src/ble/connect.js?v=63';
+import { SimulatedMachine } from '../../src/ble/simulator.js?v=63';
+import { describeError } from '../../src/errors.js?v=63';
+import { THREE, PAL } from '../assets/kit.js?v=63';
+import { AIRCRAFT } from '../assets/aircraft.js?v=63';
+import { SignalFilter, Aircraft } from './flight-model.js?v=63';
+import { flightPlan, PHASES } from './flight-plan.js?v=63';
+import { renderWorkoutMap } from './workout-map.js?v=63';
+import { Callouts } from './callouts.js?v=63';
+import { hazardsFor, bandFor, HazardMonitor } from './hazards.js?v=63';
+import { jitter } from '../assets/kit.js?v=63';
+import * as LIFE from './world-life.js?v=63';
+import { applyDuration, durationLimits } from '../../src/workout/duration.js?v=63';
+import { totalDuration } from '../../src/workout/circuits.js?v=63';
+import { CIRCUITS, pctToLevel } from '../../src/workout/circuits.js?v=63';
+import { WorkoutEngine } from '../../src/workout/engine.js?v=63';
+import { DIFFICULTIES, ceilingFor, applyDifficulty } from '../../src/workout/difficulty.js?v=63';
+import { Voice } from '../../src/ui/voice.js?v=63';
+import { VALLEY } from '../assets/valley.js?v=63';
 
 const $ = (id) => document.getElementById(id);
 const log = (m) => { $('log').textContent = `${new Date().toLocaleTimeString()} ${m}\n${$('log').textContent}`.slice(0, 5000); };
