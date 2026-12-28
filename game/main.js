@@ -3,26 +3,26 @@
 // coach voice, history) read-only; game logic is in rules.js and the look in
 // themes/. Workouts played here are saved to the same history.
 
-import { pickAndConnect } from '../src/ble/connect.js?v=61';
-import { FtmsMachine } from '../src/ble/ftms-device.js?v=61';
-import { SimulatedMachine } from '../src/ble/simulator.js?v=61';
-import { CIRCUITS, totalDuration, pctToLevel } from '../src/workout/circuits.js?v=61';
-import { applyDuration, durationLimits } from '../src/workout/duration.js?v=61';
-import { WorkoutEngine } from '../src/workout/engine.js?v=61';
-import { DIFFICULTIES, DIFFICULTY_KEYS, applyDifficulty, ceilingFor } from '../src/workout/difficulty.js?v=61';
-import { CadenceCoach, MovementWatcher } from '../src/workout/coach.js?v=61';
-import { WorkoutRecorder } from '../src/workout/recorder.js?v=61';
-import { saveWorkout } from '../src/workout/history.js?v=61';
-import { CoachAudio } from '../src/ui/coach-audio.js?v=61';
-import { CoachTalk, isHard } from '../src/workout/talk.js?v=61';
-import { Voice } from '../src/ui/voice.js?v=61';
-import { describeError } from '../src/errors.js?v=61';
-import { segClipId } from '../tools/voice-script.mjs?v=61';
-import { GameRules, GAME_NAME, biomeFor } from './rules.js?v=61';
-import { createCanyonJet } from './themes/canyon-jet.js?v=61';
-import { createCanyon3D } from './themes/canyon-3d.js?v=61';
-import { missionPlan, RIDGE_BOOST } from './plan.js?v=61';
-import { renderMissionMap, planSummary } from './map.js?v=61';
+import { pickAndConnect } from '../src/ble/connect.js?v=62';
+import { FtmsMachine } from '../src/ble/ftms-device.js?v=62';
+import { SimulatedMachine } from '../src/ble/simulator.js?v=62';
+import { CIRCUITS, totalDuration, pctToLevel } from '../src/workout/circuits.js?v=62';
+import { applyDuration, durationLimits } from '../src/workout/duration.js?v=62';
+import { WorkoutEngine } from '../src/workout/engine.js?v=62';
+import { DIFFICULTIES, DIFFICULTY_KEYS, applyDifficulty, ceilingFor } from '../src/workout/difficulty.js?v=62';
+import { CadenceCoach, MovementWatcher } from '../src/workout/coach.js?v=62';
+import { WorkoutRecorder } from '../src/workout/recorder.js?v=62';
+import { saveWorkout } from '../src/workout/history.js?v=62';
+import { CoachAudio } from '../src/ui/coach-audio.js?v=62';
+import { CoachTalk, isHard } from '../src/workout/talk.js?v=62';
+import { Voice } from '../src/ui/voice.js?v=62';
+import { describeError } from '../src/errors.js?v=62';
+import { segClipId } from '../tools/voice-script.mjs?v=62';
+import { GameRules, GAME_NAME, biomeFor } from './rules.js?v=62';
+import { createCanyonJet } from './themes/canyon-jet.js?v=62';
+import { createCanyon3D } from './themes/canyon-3d.js?v=62';
+import { missionPlan, RIDGE_BOOST } from './plan.js?v=62';
+import { renderMissionMap, planSummary } from './map.js?v=62';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };

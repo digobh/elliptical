@@ -3,25 +3,25 @@
 //   below "take off at" → on the runway; at "full altitude at" → max height.
 // Everything is shown on screen so the real machine data can be checked.
 
-import { pickAndConnect } from '../../src/ble/connect.js?v=61';
-import { SimulatedMachine } from '../../src/ble/simulator.js?v=61';
-import { describeError } from '../../src/errors.js?v=61';
-import { THREE, PAL } from '../assets/kit.js?v=61';
-import { AIRCRAFT } from '../assets/aircraft.js?v=61';
-import { SignalFilter, Aircraft } from './flight-model.js?v=61';
-import { flightPlan, PHASES } from './flight-plan.js?v=61';
-import { renderWorkoutMap } from './workout-map.js?v=61';
-import { Callouts } from './callouts.js?v=61';
-import { hazardsFor, bandFor, HazardMonitor } from './hazards.js?v=61';
-import { jitter } from '../assets/kit.js?v=61';
-import * as LIFE from './world-life.js?v=61';
-import { applyDuration, durationLimits } from '../../src/workout/duration.js?v=61';
-import { totalDuration } from '../../src/workout/circuits.js?v=61';
-import { CIRCUITS, pctToLevel } from '../../src/workout/circuits.js?v=61';
-import { WorkoutEngine } from '../../src/workout/engine.js?v=61';
-import { DIFFICULTIES, ceilingFor, applyDifficulty } from '../../src/workout/difficulty.js?v=61';
-import { Voice } from '../../src/ui/voice.js?v=61';
-import { VALLEY } from '../assets/valley.js?v=61';
+import { pickAndConnect } from '../../src/ble/connect.js?v=62';
+import { SimulatedMachine } from '../../src/ble/simulator.js?v=62';
+import { describeError } from '../../src/errors.js?v=62';
+import { THREE, PAL } from '../assets/kit.js?v=62';
+import { AIRCRAFT } from '../assets/aircraft.js?v=62';
+import { SignalFilter, Aircraft } from './flight-model.js?v=62';
+import { flightPlan, PHASES } from './flight-plan.js?v=62';
+import { renderWorkoutMap } from './workout-map.js?v=62';
+import { Callouts } from './callouts.js?v=62';
+import { hazardsFor, bandFor, HazardMonitor } from './hazards.js?v=62';
+import { jitter } from '../assets/kit.js?v=62';
+import * as LIFE from './world-life.js?v=62';
+import { applyDuration, durationLimits } from '../../src/workout/duration.js?v=62';
+import { totalDuration } from '../../src/workout/circuits.js?v=62';
+import { CIRCUITS, pctToLevel } from '../../src/workout/circuits.js?v=62';
+import { WorkoutEngine } from '../../src/workout/engine.js?v=62';
+import { DIFFICULTIES, ceilingFor, applyDifficulty } from '../../src/workout/difficulty.js?v=62';
+import { Voice } from '../../src/ui/voice.js?v=62';
+import { VALLEY } from '../assets/valley.js?v=62';
 
 const $ = (id) => document.getElementById(id);
 const log = (m) => { $('log').textContent = `${new Date().toLocaleTimeString()} ${m}\n${$('log').textContent}`.slice(0, 5000); };
@@ -489,27 +489,53 @@ function setFlying(on) {
   requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
 }
 /** Jump to time t in the workout (start of a part). */
-function jumpTo(t) {
+function jumpTo(t, fromMap = false) {
   if (!workout || workout.finished) return;
+  // landing on a canyon or cave: arrive a few seconds early so you fly in through the entrance
+  const h = workout.hazards.find((x) => t >= x.start && t < x.end);
+  const to = h && fromMap ? Math.max(0, h.start - LEAD_IN) : t;
   clearPassages();
-  for (const h of workout.hazards) {
-    Object.assign(h, { band: null, building: false, built: h.end <= t, said10: false, said3: false });
+  nextChunkZ = null;                             // build the scenery from here, not 380 m out
+  avgKmh = null;                                 // the next window follows how fast you're going now
+  for (const x of workout.hazards) {
+    Object.assign(x, { band: null, building: false, built: x.end <= to, said10: false, said3: false });
   }
   callouts.reset();
   workout.announced = -1;
-  workout.engine.seek(t);
+  workout.engine.seek(to);
   if (workout.engine.state !== 'running') workout.engine.start();
-  $('w-go').textContent = 'Pause';
-  log(`⏭ jumped to ${fmtT(t)}`);
+  $('w-go').textContent = 'Pause'; $('w-go2').textContent = '⏸';
+  const seg = workout.plan.segs.find((x) => to >= x.start && to < x.end) ?? workout.plan.segs[0];
+  toast(h ? `⏭ ${h.type === 'cave' ? 'Cave' : 'Canyon'} in ${Math.round(h.start - to)} s` : `⏭ ${fmtT(to)} · level ${seg.level}`);
+  log(`⏭ jumped to ${fmtT(to)}${fromMap ? ' (map)' : ''}`);
+}
+const LEAD_IN = 12;
+function toast(msg) {
+  const el = $('toast'); el.textContent = msg;
+  el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
 }
 $('w-skip').onclick = () => { if (workout) { const s = workout.plan.segs[workout.engine.index + 1]; if (s) jumpTo(s.start); } };
-$('wmap').addEventListener('click', (e) => {
-  if (!workout) return;
+// Tap the map to jump. pointerup + a fallback click: iPhone browsers often drop "click" on SVG drawings.
+let lastMapTap = 0;
+function mapTap(e) {
+  const now = performance.now();
+  if (now - lastMapTap < 400) return;          // pointerup and click from the same tap
+  lastMapTap = now;
+  const plan = workout?.plan ?? preview?.plan;
+  if (!plan) return;
   const r = $('wmap').getBoundingClientRect();
-  const t = ((e.clientX - r.left) / r.width) * workout.plan.total;
-  const s = workout.plan.segs.find((x) => t >= x.start && t < x.end);
-  if (s) jumpTo(s.start);
-});
+  const t = Math.max(0, Math.min(0.999, (e.clientX - r.left) / r.width)) * plan.total;
+  const s = plan.segs.find((x) => t >= x.start && t < x.end);
+  if (!s) return;
+  if (!workout) {                               // not flying yet: start the workout, then jump
+    if (!machine) { $('w-sum').textContent = 'Connect the machine (or the simulator) first, then tap the map to jump.'; return; }
+    $('w-go').onclick();
+  }
+  if (!workout || workout.finished) return;
+  jumpTo(s.start, true);
+}
+$('wmap').addEventListener('pointerup', mapTap);
+$('wmap').addEventListener('click', mapTap);
 function updateWorkoutHud() {
   const { engine, plan } = workout;
   const t = engine.elapsed, i = Math.max(0, engine.index);

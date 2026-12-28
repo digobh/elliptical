@@ -46,7 +46,10 @@
     body.flying .stage { flex: 1; min-height: 0; }
     body.flying canvas { height: 100%; }
     body.flying .gauge { top: 60px; }
-    .wmap { width: 100%; height: 170px; display: block; margin-top: 6px; }
+    .wmap { width: 100%; height: 170px; display: block; margin-top: 6px; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    .toast { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); background: #000b; padding: 8px 14px; border-radius: 20px; font-weight: 700; opacity: 0; pointer-events: none; white-space: nowrap; }
+    .toast.on { animation: toast 1.8s ease-out; }
+    @keyframes toast { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
     .sum { font-size: 12px; color: var(--dim); margin-top: 4px; }
     .legend { font-size: 12px; color: var(--dim); margin-top: 8px; }
     .legend summary { cursor: pointer; color: #7fd3ff; }
@@ -94,7 +97,7 @@
     <svg id="wmap" class="wmap"></svg>
     <div id="w-sum" class="sum"></div>
     <div class="row" style="margin-top:8px"><button id="w-go" class="primary">Fly this workout</button></div>
-    <div class="sum hint">During the flight, tap a part on the map to jump to it.</div>
+    <div class="sum hint">Tap any part of the map to jump there (it starts the flight if needed). Tapping a canyon or cave drops you 12 s before its entrance.</div>
     <details class="legend"><summary>How to read the map</summary>
       Bars = resistance level over time (blue warm-up, orange work, green recovery, purple cool-down).
       Top strip = what the plane does: 🛫 take-off, ↗ climb (level goes up), → cruise, ↘ descent (level goes down), 〰 glide (recovery), 🛬 landing (cool-down).
@@ -114,6 +117,7 @@
     <div id="gauge" class="gauge" hidden><div id="g-ticks" class="ticks"></div><i id="g-band"></i><b id="g-me"></b></div>
     <div id="flash" class="flash"></div>
     <div id="score" class="score"></div>
+    <div id="toast" class="toast"></div>
   </div>
   <div id="raw" class="raw">No machine data yet.</div>
 
@@ -150,6 +154,6 @@
 
   <div class="card"><h2>Log</h2><div id="log" class="log"></div></div>
 </div>
-<script type="module" src="lab.js?v=61"></script>
+<script type="module" src="lab.js?v=62"></script>
 </body>
 </html>
