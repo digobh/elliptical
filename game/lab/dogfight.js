@@ -15,19 +15,18 @@
 const half = (v) => Math.round(v * 2) / 2;
 
 /** Easy open stretches of a flight plan where villains can show up. */
-export function plateausFor(plan, hazards = [], { minS = 40 } = {}) {
+export function plateausFor(plan, hazards = [], { minS = 30 } = {}) {
   const busy = (s) => hazards.some((h) => h.index === s.index);
-  const span = Math.max(1, plan.maxLevel - plan.minLevel);
   return plan.segs.filter((s, i) => i > 0 && i < plan.segs.length - 1 && !busy(s) && s.duration >= minS
-    && (s.phase === 'glide' || ((s.phase === 'cruise' || s.phase === 'descend') && (s.level - plan.minLevel) / span <= 0.5)))
+    && ['glide', 'cruise', 'descend'].includes(s.phase))
     .map((s) => ({ index: s.index, start: s.start, end: s.end }));
 }
 
-/** The two speeds of an encounter, from your average pace (km/h). */
-export function dogfightSpeeds(avgKmh, { floor = 2 } = {}) {
+/** The two speeds of an encounter: stay above minK (from your average pace), sprint to attackK (default 11 km/h) to loop. */
+export function dogfightSpeeds(avgKmh, { floor = 2, attack = 11 } = {}) {
   const a = Math.max(floor + 0.5, avgKmh || 0);
   const minK = half(Math.max(floor, a * 0.85));
-  const attackK = half(Math.max(minK + 2, a + 1.5));
+  const attackK = half(Math.max(minK + 2, attack));
   return { minK, attackK };
 }
 

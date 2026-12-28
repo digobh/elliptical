@@ -3,35 +3,35 @@
 //   below "take off at" → on the runway; at "full altitude at" → max height.
 // Everything is shown on screen so the real machine data can be checked.
 
-import { pickAndConnect } from '../../src/ble/connect.js?v=67';
-import { SimulatedMachine } from '../../src/ble/simulator.js?v=67';
-import { describeError } from '../../src/errors.js?v=67';
-import { THREE, PAL } from '../assets/kit.js?v=67';
-import { AIRCRAFT } from '../assets/aircraft.js?v=67';
-import { SignalFilter, Aircraft } from './flight-model.js?v=67';
-import { flightPlan, PHASES } from './flight-plan.js?v=67';
-import { renderWorkoutMap } from './workout-map.js?v=67';
-import { Callouts } from './callouts.js?v=67';
-import { hazardsFor, bandFor, HazardMonitor } from './hazards.js?v=67';
-import { jitter } from '../assets/kit.js?v=67';
-import * as LIFE from './world-life.js?v=67';
-import { applyDuration, durationLimits } from '../../src/workout/duration.js?v=67';
-import { totalDuration } from '../../src/workout/circuits.js?v=67';
-import { CIRCUITS, pctToLevel } from '../../src/workout/circuits.js?v=67';
-import { WorkoutEngine } from '../../src/workout/engine.js?v=67';
-import { DIFFICULTIES, ceilingFor, applyDifficulty } from '../../src/workout/difficulty.js?v=67';
-import { Voice } from '../../src/ui/voice.js?v=67';
-import { VALLEY } from '../assets/valley.js?v=67';
-import { Sfx } from './sfx.js?v=67';
-import { Dogfight, plateausFor, dogfightSpeeds } from './dogfight.js?v=67';
-import { DogfightView } from './dogfight-view.js?v=67';
+import { pickAndConnect } from '../../src/ble/connect.js?v=68';
+import { SimulatedMachine } from '../../src/ble/simulator.js?v=68';
+import { describeError } from '../../src/errors.js?v=68';
+import { THREE, PAL } from '../assets/kit.js?v=68';
+import { AIRCRAFT } from '../assets/aircraft.js?v=68';
+import { SignalFilter, Aircraft } from './flight-model.js?v=68';
+import { flightPlan, PHASES } from './flight-plan.js?v=68';
+import { renderWorkoutMap } from './workout-map.js?v=68';
+import { Callouts } from './callouts.js?v=68';
+import { hazardsFor, bandFor, HazardMonitor } from './hazards.js?v=68';
+import { jitter } from '../assets/kit.js?v=68';
+import * as LIFE from './world-life.js?v=68';
+import { applyDuration, durationLimits } from '../../src/workout/duration.js?v=68';
+import { totalDuration } from '../../src/workout/circuits.js?v=68';
+import { CIRCUITS, pctToLevel } from '../../src/workout/circuits.js?v=68';
+import { WorkoutEngine } from '../../src/workout/engine.js?v=68';
+import { DIFFICULTIES, ceilingFor, applyDifficulty } from '../../src/workout/difficulty.js?v=68';
+import { Voice } from '../../src/ui/voice.js?v=68';
+import { VALLEY } from '../assets/valley.js?v=68';
+import { Sfx } from './sfx.js?v=68';
+import { Dogfight, plateausFor, dogfightSpeeds } from './dogfight.js?v=68';
+import { DogfightView } from './dogfight-view.js?v=68';
 
 const $ = (id) => document.getElementById(id);
 const log = (m) => { $('log').textContent = `${new Date().toLocaleTimeString()} ${m}\n${$('log').textContent}`.slice(0, 5000); };
 
 // ---------- settings (remembered) ----------
 const KMH_U = 9;   // machine km/h → game units/s
-const DEFAULTS = { ver: 2, src: 'speedKmh', to: 2, vr: 3, full: 10, maxalt: 120, smooth: 1.4, circuit: 'rolling-hills', diff: 'intermediate', voice: true };
+const DEFAULTS = { ver: 2, src: 'speedKmh', to: 2, vr: 3, full: 10, maxalt: 120, smooth: 1.4, circuit: 'rolling-hills', diff: 'intermediate', voice: true, loop: 11 };
 const load = () => {
   try {
     const c = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('flight-lab') || '{}') };
@@ -322,7 +322,8 @@ function frame(now) {
   const hz = updateHazards(dt, t, kmh);
   speedU = plane.speed;
   z -= speedU * dt;
-  altY = GROUND_Y + plane.alt - shiftAt(z);   // in a canyon or cave the world (and you) sit below ground level
+  updateStage(dt, t);
+  altY = GROUND_Y + renderAlt(plane.alt);   // each stage at its own height; canyons and caves below ground level
   // the faster, the brighter and the wider the view; flame follows the speed
   const dark = hz.inCave ? 1 : 0;
   caveDark += (dark - caveDark) * Math.min(1, dt * 1.5);
@@ -497,6 +498,7 @@ $('w-go').onclick = () => {
     level_ = level; $('r-lvl').textContent = level;
     if (index === workout.announced) return;   // a manual −/+ re-applies the segment: don't announce again
     workout.announced = index;
+    setStage(w.plan.segs[index]);
     const h = workout.hazards.find((x) => x.index === index);
     if (h && !h.band) setBand(h);   // jumped straight into a passage
     callouts.segment({ ...w.plan.segs[index], level }, { isLast: index === w.plan.segs.length - 1, passage: h ? { type: h.type, lo: h.loK, hi: h.hiK } : null });
@@ -819,7 +821,33 @@ function buildChunk(h, zFront, Sa, Sb, kind) {
 let exitFrom = null;
 const chunkAt = (zz) => chunks.find((c) => zz <= c.z1 && zz > c.z0);
 /** How far the world is drawn below speed-height at zz (0 in the open). */
-function shiftAt(zz) { const c = chunkAt(zz); return c ? c.Sa + (c.Sb - c.Sa) * ((c.z1 - zz) / CH) : 0; }
+function shiftAt(zz) { const c = chunkAt(zz); return c ? c.Sa + (c.Sb - c.Sa) * ((c.z1 - zz) / CH) : stage.S; }
+
+// ---- each part of the workout flies at its own height ----
+// Your speed still moves you up and down, but around the stage's own height:
+// high over the mountains on the climbs, low over the forest on easy stretches,
+// under ground in canyons and caves. At every resistance change the reference
+// speed is reset to the pace you settle at over the next 10 s, so a harder level
+// doesn't simply drag the plane down – it takes you to the new stage's height.
+const STAGE_ALT = { climb: 70, cruise: 70, glide: 30, descend: 30 };
+const stage = { base: null, ref: null, settleUntil: 0, S: 0 };
+function setStage(seg) {
+  stage.base = STAGE_ALT[seg.phase] ?? null;
+  stage.ref = avgKmh ?? smoothKmh;
+  stage.settleUntil = performance.now() / 1000 + 10;
+}
+function updateStage(dt, t) {
+  if (!workout) stage.base = null;
+  if (stage.ref != null && t < stage.settleUntil && !plane.onGround && smoothKmh > 0.5) stage.ref += (smoothKmh - stage.ref) * Math.min(1, dt / 3);
+  const want = stage.base == null || stage.ref == null ? 0 : altFor(stage.ref) - stage.base;
+  stage.S += (want - stage.S) * Math.min(1, dt / 2.5);
+}
+/** Where the plane is drawn (m above ground level) for a speed-height alt. */
+function renderAlt(alt) {
+  if (chunkAt(z)) return alt - shiftAt(z);
+  const S = stage.S * Math.min(1, Math.max(0, alt / 30));    // fades out near the ground: take-off and landing stay real
+  return Math.max(alt - S, Math.min(alt, 8));
+}
 function floorAtZ(zz) { const c = chunkAt(zz); if (!c) return 0; const f = (c.z1 - zz) / CH; return floorY(c.h, c.Sa + (c.Sb - c.Sa) * f); }
 function roofAtZ(zz) { const c = chunkAt(zz); if (!c || !c.roofed) return null; return c.ra + (c.rb - c.ra) * ((c.z1 - zz) / CH); }
 // The valley floor is one big surface at ground level; over a passage we cut a
@@ -876,13 +904,13 @@ function updateHazards(dt, t, kmh) {
   while (z - nextChunkZ < AHEAD) {
     const tAt = clock + (z - nextChunkZ) / v;
     const last = chunks[chunks.length - 1];
-    const Sa = last && Math.abs(last.z0 - nextChunkZ) < 1 ? last.Sb : 0;    // carry on from the chunk just behind
+    const Sa = last && Math.abs(last.z0 - nextChunkZ) < 1 ? last.Sb : stage.S;    // carry on from the chunk just behind (or the stage height)
     for (const x of list) if (x.building && tAt >= x.end) { x.building = false; x.built = true; exitFrom = x; }
     const h = list.find((x) => x.band && !x.built && (x.building || (tAt >= x.start && tAt < x.end)));
     const next = !h && list.find((x) => x.band && !x.built && !x.building && tAt < x.start && tAt >= x.start - approachS(x, v));
     if (h && running) { h.building = true; buildChunk(h, nextChunkZ - CH, Sa, stepTo(Sa, fullS(h) + wave(h, (h.chunks ?? 0) + 1)), 'band'); }
     else if (next && running) buildChunk(next, nextChunkZ - CH, Sa, stepTo(Sa, fullS(next)), 'approach');
-    else if (Sa > 0.5 && exitFrom) buildChunk(exitFrom, nextChunkZ - CH, Sa, stepTo(Sa, 0), 'exit');
+    else if (Math.abs(Sa - stage.S) > 3 && exitFrom && last && Math.abs(last.z0 - nextChunkZ) < 1) buildChunk(exitFrom, nextChunkZ - CH, Sa, stepTo(Sa, stage.S), 'exit');
     nextChunkZ -= CH;
   }
   for (let i = chunks.length - 1; i >= 0; i--) if (chunks[i].z0 > z + 60) {
@@ -1022,19 +1050,20 @@ function dfEvents(events) {
   updateScoreHud();
 }
 function startDogfight() {
-  const sp = dogfightSpeeds(avgKmh ?? smoothKmh, { floor: Math.max(1, cfg.vr) });
+  const sp = dogfightSpeeds(avgKmh ?? smoothKmh, { floor: Math.max(1, cfg.vr), attack: cfg.loop });
   dfEvents(df.start(sp));
 }
 function updateDogfight(dt, t, kmh) {
   const airborne = !plane.onGround && plane.alt > 12;
   if (workout && workout.engine.state === 'running' && !df.active && !dfView.busy && airborne) {
     const clock = workout.engine.elapsed;
-    const p = workout.plateaus.find((x) => !x.done && clock >= x.start + 6 && clock < x.end);
-    if (p) { p.done = true; if (p.end - clock >= 35 && !target) { dfPlateau = p; startDogfight(); } }
+    const p = workout.plateaus.find((x) => !x.done && clock >= x.start + 4 && clock < x.end);
+    if (p && (!target || target.inS > 20)) { p.done = true; if (p.end - clock >= 22) { dfPlateau = p; startDogfight(); } }
   }
   if (!workout && dfFreeAt != null && t >= dfFreeAt && airborne && !df.active && !dfView.busy) { dfFreeAt = null; dfPlateau = null; startDogfight(); }
   // the easy part is ending (or a passage is coming): they break off
-  if (df.tailing && ((workout && dfPlateau && workout.engine.elapsed >= dfPlateau.end - 3) || (target && target.type !== 'dogfight') || plane.onGround)) dfEvents(df.abort());
+  // (a passage being announced 25 s ahead is fine: they only give up ~8 s before it)
+  if (df.tailing && ((workout && dfPlateau && workout.engine.elapsed >= dfPlateau.end - 3) || (target && target.type !== 'dogfight' && target.inS < 8) || plane.onGround)) dfEvents(df.abort());
   if (workout && workout.engine.state !== 'running' && df.tailing) { /* paused: they wait */ }
   else dfEvents(df.step(dt, { kmh }));
   if (df.tailing || df.state === 'loop') target = { lo: df.minK, hi: null, type: 'dogfight', attack: df.attackK, inS: 0 };
@@ -1053,6 +1082,8 @@ function updateScoreHud() {
   $('hull').classList.toggle('mid', df.hull < 70 && df.hull >= 35); $('hull').classList.toggle('low', df.hull < 35);
   $('pts').hidden = df.points === 0 && !df.kills; $('pts-v').textContent = df.points;
 }
+$('loop').value = cfg.loop; $('loop-v').textContent = `${cfg.loop} km/h`;
+$('loop').oninput = (e) => { cfg.loop = Number(e.target.value); $('loop-v').textContent = `${cfg.loop} km/h`; save(); };
 $('try-villains').onclick = () => { dfFreeAt = performance.now() / 1000 + 5; log('Villains in 5 s (once you are flying)'); };
 
 // ---------- fly-by sounds: things that pass close to the ship ----------

@@ -9,7 +9,9 @@ import { Callouts } from '../game/lab/callouts.js';
 const run = (df, secs, kmh, dt = 0.1) => { const ev = []; for (let t = 0; t < secs; t += dt) ev.push(...df.step(dt, { kmh })); return ev; };
 
 test('speeds: minimum under your pace, attack well above it', () => {
-  assert.deepEqual(dogfightSpeeds(4.5), { minK: 4, attackK: 6 });
+  assert.deepEqual(dogfightSpeeds(4.5), { minK: 4, attackK: 11 });
+  assert.deepEqual(dogfightSpeeds(4.5, { attack: 7 }), { minK: 4, attackK: 7 });
+  assert.equal(dogfightSpeeds(12).attackK, 12, 'always at least 2 above the minimum (10)');
   const s = dogfightSpeeds(0);
   assert.ok(s.minK >= 2 && s.attackK >= s.minK + 2);
 });
@@ -22,7 +24,7 @@ test('plateaus: only easy open stretches, never take-off, landing or passages', 
       const s = plan.segs[p.index];
       assert.ok(p.index > 0 && p.index < plan.segs.length - 1);
       assert.ok(!hz.some((h) => h.index === p.index));
-      assert.ok(s.duration >= 40);
+      assert.ok(s.duration >= 30);
     }
   }
   const total = CIRCUITS.reduce((n, c) => { const lv = c.segments.map((s) => Math.max(1, Math.round((s.pct ?? 50) / 10))); const p = flightPlan(c, lv); return n + plateausFor(p, hazardsFor(p)).length; }, 0);
