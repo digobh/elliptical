@@ -3,7 +3,7 @@
 // arches, bats and crystal gates in caves, lakes in the valley.
 // Each builder returns a THREE.Group; `animate(t, dt)` (if any) lives in userData.
 
-import { THREE, PAL, part, jitter } from '../assets/kit.js?v=63';
+import { THREE, PAL, part, jitter } from '../assets/kit.js?v=65';
 
 const flapWing = (w, side, t, speed = 9, amp = 0.6) => { w.rotation.z = side * Math.sin(t * speed) * amp; };
 
@@ -204,6 +204,31 @@ export function softCloud(size = 1) {
     s.scale.set(r * 1.6, r, 1);
     s.position.set((Math.random() - 0.5) * 22 * size, (low ? -2 : Math.random() * 4) * size, (Math.random() - 0.5) * 10 * size);
     g.add(s);
+  }
+  return g;
+}
+
+/** One soft puff (smoke, fire, cloud bits). additive = glowing (fire, sparks). */
+export function puff(color = 0xffffff, opacity = 0.8, additive = false) {
+  const m = new THREE.SpriteMaterial({ map: puffTexture(), color, transparent: true, opacity, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, fog: !additive });
+  return new THREE.Sprite(m);
+}
+
+/** A heart outline made of pink-white cloud puffs, standing across your path (fly through the middle). */
+export function cloudHeart(size = 16) {
+  const g = new THREE.Group();
+  const N = 34;
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    const x = 16 * Math.sin(a) ** 3, y = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
+    for (let j = 0; j < 2; j++) {
+      const p = puff(new THREE.Color().setHSL(0.95, 0.75, 0.82 + Math.random() * 0.12), 0.85);
+      const r = size * (0.22 + Math.random() * 0.12);
+      p.scale.set(r, r, 1);
+      p.position.set((x / 16) * size + (Math.random() - 0.5) * 1.2, (y / 16) * size + (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 2);
+      p.userData.home = p.position.clone();
+      g.add(p);
+    }
   }
   return g;
 }

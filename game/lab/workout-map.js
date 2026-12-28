@@ -5,7 +5,7 @@
 //   top strip   = flight phase: take-off, climb, cruise, descent, glide, landing
 //   white line  = where you are now
 
-import { PHASES } from './flight-plan.js?v=63';
+import { PHASES } from './flight-plan.js?v=65';
 
 const NS = 'http://www.w3.org/2000/svg';
 const el = (name, attrs = {}, text) => {
@@ -17,7 +17,7 @@ const el = (name, attrs = {}, text) => {
 const KIND = { warmup: '#4aa8ff', work: '#ff7a3d', recover: '#3ddc97', cooldown: '#9b7bff' };
 const fmt = (s) => `${Math.floor(s / 60)}′`;
 
-export function renderWorkoutMap(svg, plan, { maxLevel = 16, hazards = [] } = {}) {
+export function renderWorkoutMap(svg, plan, { maxLevel = 16, hazards = [], villains = [] } = {}) {
   svg.replaceChildren();
   const W = Math.max(280, Math.round(svg.clientWidth || svg.parentElement?.clientWidth || 600));
   // height follows the element (tall in the planner, compact while flying)
@@ -54,6 +54,12 @@ export function renderWorkoutMap(svg, plan, { maxLevel = 16, hazards = [] } = {}
     const x0 = x(h.start), w = Math.max(1, x(h.end) - x0 - 1);
     svg.append(el('rect', { x: x0 + 0.5, y: stripH + 2, width: w, height: rowH, rx: 2, fill: h.type === 'cave' ? '#7a4fd0' : '#c0703a' }));
     if (w > 34 && !small) svg.append(el('text', { x: x0 + w / 2, y: stripH + 11, fill: '#fff', 'font-size': 8, 'font-weight': 700, 'text-anchor': 'middle' }, h.type === 'cave' ? 'CAVE' : 'CANYON'));
+  }
+  // villain encounters (same row, crimson)
+  for (const v of villains) {
+    const x0 = x(v.start), w = Math.max(1, x(v.end) - x0 - 1);
+    svg.append(el('rect', { x: x0 + 0.5, y: stripH + 2, width: w, height: rowH, rx: 2, fill: '#d8324a' }));
+    if (w > 40 && !small) svg.append(el('text', { x: x0 + w / 2, y: stripH + 11, fill: '#fff', 'font-size': 8, 'font-weight': 700, 'text-anchor': 'middle' }, 'VILLAINS'));
   }
   // time ticks
   const mins = Math.floor(plan.total / 60), step = Math.max(1, Math.ceil(mins / Math.max(3, Math.floor(W / 60))));

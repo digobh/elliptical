@@ -1,7 +1,7 @@
 // Aircraft: hero jet, pursuer drone, Valley Run enemies. Nose points to −z.
 // Each asset: build() → THREE.Group; animate(obj, t, dt, state); states: names the viewer can trigger.
 
-import { THREE, PAL, part, slab, jitter, mat } from './kit.js?v=63';
+import { THREE, PAL, part, slab, jitter, mat } from './kit.js?v=65';
 
 // ---------------------------------------------------------------- hero jet
 function buildJet() {
@@ -219,10 +219,53 @@ function animateBalloon(g, t, dt, state) {
   explode(g, t, dt, state);
 }
 
+
+// ---------------------------------------------------------------- villain raider
+// Charcoal and crimson, a forked double prong up front, wings swept down like
+// claws, a glowing red eye and red engines. Nose points to −z.
+function buildRaider() {
+  const g = new THREE.Group();
+  const body = new THREE.Group();
+  g.add(body);
+  const RED = 0xff2a3a, DARK = 0x24222a, CRIM = 0x8a1a2a;
+  body.add(part(new THREE.OctahedronGeometry(1, 0), DARK, { scale: [1.1, 0.6, 2.0], pos: [0, 0, 0.3] }));
+  body.add(part(new THREE.OctahedronGeometry(0.45, 0), RED, { pos: [0, 0.35, -1.1], scale: [1, 0.6, 1.4], opts: { emissive: RED } }));
+  for (const s of [-1, 1]) {
+    // forked prongs
+    body.add(part(new THREE.ConeGeometry(0.28, 2.6, 4), CRIM, { rot: [-Math.PI / 2, 0, 0], pos: [s * 0.75, -0.1, -2.1] }));
+    // claw wings, swept back and angled down
+    body.add(slab([[s * 0.6, -0.6], [s * 3.2, 1.6], [s * 2.6, 2.1], [s * 0.6, 1.2]], 0.12, CRIM, { rot: [Math.PI / 2, s * 0.25, 0], pos: [0, 0, 0] }));
+    body.add(part(new THREE.BoxGeometry(0.1, 0.08, 1.6), RED, { rot: [0, s * 0.5, 0], pos: [s * 2.1, -0.25, 1.0], opts: { emissive: RED } }));
+    body.add(part(new THREE.ConeGeometry(0.2, 1.4, 4), DARK, { pos: [s * 3.0, -0.6, 1.8], rot: [0.3, 0, 0] }));
+    // engines
+    body.add(part(new THREE.CylinderGeometry(0.35, 0.42, 1.6, 6), DARK, { rot: [Math.PI / 2, 0, 0], pos: [s * 0.7, 0, 1.6] }));
+  }
+  body.add(slab([[0, 0], [1.2, 0], [1.4, 1.1], [0.7, 1.1]], 0.1, CRIM, { rot: [0, Math.PI / 2, 0], pos: [0, 0.4, 1.8] }));
+  const flame = new THREE.Group();
+  for (const s of [-1, 1]) flame.add(part(new THREE.ConeGeometry(0.3, 1.2, 6), 0xff5a3a, { rot: [Math.PI / 2, 0, 0], pos: [s * 0.7, 0, 0], opts: { emissive: 0xff2a10 } }));
+  flame.position.z = 2.9;
+  body.add(flame);
+  body.children.forEach((m) => { if (m.material) m.userData.orig = m.material; });
+  g.userData = { body, flame, eye: body.children[1] };
+  return g;
+}
+function animateRaider(g, t, dt, state) {
+  const { body, flame, eye } = g.userData;
+  const k = 0.85 + Math.sin(t * 37 + g.id) * 0.15;
+  flame.scale.set(1, k * (state === 'chase' ? 1.4 : 1), 1);
+  eye.scale.setScalar(0.9 + Math.sin(t * 6) * 0.15);
+  if (state !== 'explode' && state !== 'wreck') {
+    body.position.y = Math.sin(t * 2.3 + g.id) * 0.25;
+    body.rotation.z = Math.sin(t * 1.1 + g.id) * 0.15;
+  }
+  explode(g, t, dt, state);
+}
+
 export const AIRCRAFT = [
   { id: 'star-runner', name: 'Star runner (sci-fi hero)', category: 'Hero', build: buildShip, animate: animateJet, states: ['fly', 'boost', 'bank', 'climb', 'dive', 'hit', 'explode'], size: 7 },
   { id: 'hero-jet', name: 'Hero jet', category: 'Hero', build: buildJet, animate: animateJet, states: ['fly', 'boost', 'bank', 'climb', 'dive', 'hit', 'explode'], size: 7 },
   { id: 'drone', name: 'Pursuer drone', category: 'Hero', build: buildDrone, animate: animateDrone, states: ['hover', 'alert', 'explode'], size: 5 },
+  { id: 'raider', name: 'Villain raider', category: 'Enemies (Sky)', build: buildRaider, animate: animateRaider, states: ['fly', 'chase', 'explode'], size: 7 },
   { id: 'hornet', name: 'Hornet drone', category: 'Enemies (Valley)', build: buildHornet, animate: animateHornet, states: ['fly', 'explode'], size: 3 },
   { id: 'interceptor', name: 'Interceptor', category: 'Enemies (Valley)', build: buildInterceptor, animate: animateInterceptor, states: ['fly', 'explode'], size: 4 },
   { id: 'balloon-mine', name: 'Balloon mine', category: 'Enemies (Valley)', build: buildBalloonMine, animate: animateBalloon, states: ['float', 'explode'], size: 5 },

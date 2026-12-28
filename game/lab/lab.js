@@ -3,25 +3,28 @@
 //   below "take off at" → on the runway; at "full altitude at" → max height.
 // Everything is shown on screen so the real machine data can be checked.
 
-import { pickAndConnect } from '../../src/ble/connect.js?v=63';
-import { SimulatedMachine } from '../../src/ble/simulator.js?v=63';
-import { describeError } from '../../src/errors.js?v=63';
-import { THREE, PAL } from '../assets/kit.js?v=63';
-import { AIRCRAFT } from '../assets/aircraft.js?v=63';
-import { SignalFilter, Aircraft } from './flight-model.js?v=63';
-import { flightPlan, PHASES } from './flight-plan.js?v=63';
-import { renderWorkoutMap } from './workout-map.js?v=63';
-import { Callouts } from './callouts.js?v=63';
-import { hazardsFor, bandFor, HazardMonitor } from './hazards.js?v=63';
-import { jitter } from '../assets/kit.js?v=63';
-import * as LIFE from './world-life.js?v=63';
-import { applyDuration, durationLimits } from '../../src/workout/duration.js?v=63';
-import { totalDuration } from '../../src/workout/circuits.js?v=63';
-import { CIRCUITS, pctToLevel } from '../../src/workout/circuits.js?v=63';
-import { WorkoutEngine } from '../../src/workout/engine.js?v=63';
-import { DIFFICULTIES, ceilingFor, applyDifficulty } from '../../src/workout/difficulty.js?v=63';
-import { Voice } from '../../src/ui/voice.js?v=63';
-import { VALLEY } from '../assets/valley.js?v=63';
+import { pickAndConnect } from '../../src/ble/connect.js?v=65';
+import { SimulatedMachine } from '../../src/ble/simulator.js?v=65';
+import { describeError } from '../../src/errors.js?v=65';
+import { THREE, PAL } from '../assets/kit.js?v=65';
+import { AIRCRAFT } from '../assets/aircraft.js?v=65';
+import { SignalFilter, Aircraft } from './flight-model.js?v=65';
+import { flightPlan, PHASES } from './flight-plan.js?v=65';
+import { renderWorkoutMap } from './workout-map.js?v=65';
+import { Callouts } from './callouts.js?v=65';
+import { hazardsFor, bandFor, HazardMonitor } from './hazards.js?v=65';
+import { jitter } from '../assets/kit.js?v=65';
+import * as LIFE from './world-life.js?v=65';
+import { applyDuration, durationLimits } from '../../src/workout/duration.js?v=65';
+import { totalDuration } from '../../src/workout/circuits.js?v=65';
+import { CIRCUITS, pctToLevel } from '../../src/workout/circuits.js?v=65';
+import { WorkoutEngine } from '../../src/workout/engine.js?v=65';
+import { DIFFICULTIES, ceilingFor, applyDifficulty } from '../../src/workout/difficulty.js?v=65';
+import { Voice } from '../../src/ui/voice.js?v=65';
+import { VALLEY } from '../assets/valley.js?v=65';
+import { Sfx } from './sfx.js?v=65';
+import { Dogfight, plateausFor, dogfightSpeeds } from './dogfight.js?v=65';
+import { DogfightView } from './dogfight-view.js?v=65';
 
 const $ = (id) => document.getElementById(id);
 const log = (m) => { $('log').textContent = `${new Date().toLocaleTimeString()} ${m}\n${$('log').textContent}`.slice(0, 5000); };
@@ -78,6 +81,7 @@ async function use(m, connected) {
   machine = m;
   $('l-status').textContent = m.kind === 'sim' ? 'Simulator' : `Connected: ${m.profile?.name ?? m.name}`;
   $('sim').hidden = m.kind !== 'sim';
+  $('simpad').hidden = m.kind !== 'sim';
   // the iFit console only reports live data once a workout is running
   try { await m.startWorkout?.(); } catch (e) { log(`start: ${describeError(e)}`); }
   level = m.range.min + 1;
@@ -91,7 +95,24 @@ $('l-ble').onclick = async () => {
   finally { $('l-ble').disabled = false; $('l-ble').textContent = 'Connect machine'; }
 };
 $('l-sim').onclick = () => use(new SimulatedMachine(), false);
-$('sim-cad').oninput = (e) => { $('sim-v').textContent = e.target.value; machine?.setCadence?.(Number(e.target.value)); };
+function setSimCadence(c) {
+  c = Math.max(0, Math.min(160, Math.round(c)));
+  $('sim-cad').value = c; $('sim-v').textContent = c; $('sp-v').textContent = (c / 10).toFixed(1);
+  machine?.setCadence?.(c);
+}
+$('sim-cad').oninput = (e) => setSimCadence(Number(e.target.value));
+// on-screen ▲/▼ for the simulator (works in full screen): ±0.5 km/h per tap, hold to repeat
+for (const [id, d] of [['sp-up', 5], ['sp-dn', -5]]) {
+  const b = $(id); let rep = null;
+  const stop = () => { clearTimeout(rep); clearInterval(rep); rep = null; };
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); setSimCadence(Number($('sim-cad').value) + d); rep = setTimeout(() => { rep = setInterval(() => setSimCadence(Number($('sim-cad').value) + d), 110); }, 380); });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, stop);
+}
+addEventListener('keydown', (e) => {
+  if (machine?.kind !== 'sim' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (e.key === 'ArrowUp') { setSimCadence(Number($('sim-cad').value) + 5); e.preventDefault(); }
+  if (e.key === 'ArrowDown') { setSimCadence(Number($('sim-cad').value) - 5); e.preventDefault(); }
+});
 const setLevel = (d) => {
   if (!machine) return;
   if (workout && !workout.finished) { workout.engine.nudge(d); level = workout.engine.levelFor(workout.engine.index); $('r-lvl').textContent = level; return; }
@@ -262,7 +283,7 @@ const shadow = new THREE.Mesh(new THREE.CircleGeometry(3, 14), new THREE.MeshBas
 shadow.rotation.x = -Math.PI / 2; scene.add(shadow);
 
 // ---------- loop ----------
-let jetState = 'fly', camX = 0, z = 0, speedU = 0, alt = 0, altY = 1.2, camY = 8, last = performance.now(), wantAltNow = 0;
+let lookY = 1, jetState = 'fly', camX = 0, z = 0, speedU = 0, alt = 0, altY = 1.2, camY = 8, last = performance.now(), wantAltNow = 0;
 const GROUND_Y = 1.2;
 const MIN_CRUISE = 15;   // lowest flying height (m) once airborne
 function resize() {
@@ -304,7 +325,11 @@ function frame(now) {
   headlight.position.set(shipX, altY + 4, z - 14); headlight.intensity = caveDark * 170;
   jet.userData.pitch = plane.pitch;
   jet.userData.grounded = onGround;
-  jetState = monitor.exploding > 0 ? 'explode' : monitor.shield > 0 ? 'hit' : 'fly';
+  // dogfight: villains, the loop (moves the ship around a vertical circle), hits, wrecks, the heart
+  const dfr = updateDogfight(dt, t, kmh);
+  if (dfr.loop) { jet.position.y += dfr.loop.y; jet.position.z += dfr.loop.z; jet.rotation.x = dfr.loop.pitch; } else jet.rotation.x = 0;
+  updatePassers();
+  jetState = monitor.exploding > 0 ? 'explode' : monitor.shield > 0 || dfr.flash ? 'hit' : 'fly';
   jetA.animate(jet, t, dt, jetState);
   jet.userData.flame.visible = kmh > 0.3 || speedU > 0.5;
   jet.userData.core.visible = kmh > 0.3 || speedU > 0.5;
@@ -335,8 +360,10 @@ function frame(now) {
   camY += (altY + 7 - camY) * Math.min(1, dt * 2);
   if (ceilingY != null) camY = Math.min(camY, ceilingY);
   camX += (shipX - camX) * Math.min(1, dt * 2);
-  camera.position.set(camX, camY, z + 22);
-  camera.lookAt(shipX, altY * 0.85 + 1, z - 30);
+  const shake = dfr.shake * 0.7;
+  camera.position.set(camX + (Math.random() - 0.5) * shake, camY + (dfr.loop ? dfr.loop.y * 0.35 : 0) + (Math.random() - 0.5) * shake, z + 22);
+  lookY += ((dfr.lookY != null ? (altY * 0.85 + 1) * 0.65 + dfr.lookY * 0.35 : altY * 0.85 + 1) + (dfr.loop ? dfr.loop.y * 0.6 : 0) - lookY) * Math.min(1, dt * 3);
+  camera.lookAt(shipX, lookY, z - 30);
   renderer.render(scene, camera);
 
   // HUD
@@ -352,7 +379,8 @@ function frame(now) {
     : plane.alt < wantAlt - 6 ? 'CLIMBING' : plane.alt > wantAlt + 6 ? 'DESCENDING'
     : alt >= 0.99 ? 'FULL ALTITUDE' : 'FLYING';
   if (hz.status) $('v-state').textContent = hz.status;
-  $('v-state').classList.toggle('warn', !!hz.warn);
+  else if (dfr.status) $('v-state').textContent = dfr.status;
+  $('v-state').classList.toggle('warn', !!hz.warn || !!dfr.warn);
   $('roll').style.width = `${onGround ? Math.min(100, (plane.speed / plane.vr) * 100) : 0}%`;
   $('roll').parentElement.hidden = !onGround || !fresh;
   if (workout) updateWorkoutHud();
@@ -400,10 +428,10 @@ function renderPreview() {
   if (workout) return;
   preview = buildWorkout();
   const p = preview.plan;
-  preview.map = renderWorkoutMap($('wmap'), p, { maxLevel: preview.range.max, hazards: hazardsFor(p) });
+  preview.map = renderWorkoutMap($('wmap'), p, { maxLevel: preview.range.max, hazards: hazardsFor(p), villains: plateausFor(p, hazardsFor(p)) });
   const hz = hazardsFor(p);
   bindTime();
-  $('w-sum').textContent = `${fmtT(p.total)} · ${DIFFICULTIES[cfg.diff].label} · levels ${p.minLevel}–${p.maxLevel} · ${hz.filter((h) => h.type === 'canyon').length} canyons · ${hz.filter((h) => h.type === 'cave').length} caves · ${p.glides} glides`;
+  $('w-sum').textContent = `${fmtT(p.total)} · ${DIFFICULTIES[cfg.diff].label} · levels ${p.minLevel}–${p.maxLevel} · ${hz.filter((h) => h.type === 'canyon').length} canyons · ${hz.filter((h) => h.type === 'cave').length} caves · ${plateausFor(p, hz).length} villain attacks · ${p.glides} glides`;
 }
 $('w-circuit').replaceChildren(...CIRCUITS.map((c) => Object.assign(document.createElement('option'), { value: c.id, textContent: c.name })));
 $('w-circuit').value = cfg.circuit;
@@ -428,7 +456,7 @@ $('w-time').oninput = (e) => {
 };
 $('w-voice').checked = cfg.voice;
 $('w-voice').onchange = (e) => { cfg.voice = e.target.checked; save(); if (!cfg.voice) speechSynthesis?.cancel?.(); };
-window.addEventListener('resize', () => { if (workout) workout.map = renderWorkoutMap($('wmap'), workout.plan, { maxLevel: workout.range.max, hazards: workout.hazards }); else renderPreview(); });
+window.addEventListener('resize', () => { if (workout) workout.map = renderWorkoutMap($('wmap'), workout.plan, { maxLevel: workout.range.max, hazards: workout.hazards, villains: workout.plateaus }); else renderPreview(); });
 renderPreview();
 
 $('w-go2').onclick = () => $('w-go').onclick();
@@ -444,7 +472,9 @@ $('w-go').onclick = () => {
   engine.load(w.circuit);
   engine.setCeiling(w.ceiling);
   workout = { ...w, engine, finished: false, announced: -1, hazards: hazardsFor(w.plan), map: null };
-  workout.map = renderWorkoutMap($('wmap'), w.plan, { maxLevel: w.range.max, hazards: workout.hazards });
+  workout.plateaus = plateausFor(w.plan, workout.hazards);
+  df.newFlight(); dfView.clear(); dfView.setDamage(100); updateScoreHud();
+  workout.map = renderWorkoutMap($('wmap'), w.plan, { maxLevel: w.range.max, hazards: workout.hazards, villains: workout.plateaus });
   engine.addEventListener('segment', (e) => {
     const { index, level } = e.detail;
     level_ = level; $('r-lvl').textContent = level;
@@ -468,7 +498,7 @@ $('w-go').onclick = () => {
   $('w-stop').hidden = false;
   $('w-pick').hidden = true; $('w-hud').hidden = false;
   setFlying(true);
-  workout.map = renderWorkoutMap($('wmap'), w.plan, { maxLevel: w.range.max, hazards: workout.hazards });
+  workout.map = renderWorkoutMap($('wmap'), w.plan, { maxLevel: w.range.max, hazards: workout.hazards, villains: workout.plateaus });
   engine.start();   // inside the tap, so iOS lets the voice speak
 };
 $('w-stop').onclick = () => {
@@ -477,6 +507,7 @@ $('w-stop').onclick = () => {
   clearInterval(workout.timer); workout.engine.stop();
   workout = null;
   clearPassages();
+  df.reset(); dfView.clear();
   setFlying(false);
   $('w-go').textContent = 'Fly this workout'; $('w-stop').hidden = true; $('w-skip').hidden = true; $('w-pick').hidden = false; $('w-hud').hidden = true;
   renderPreview();
@@ -502,6 +533,8 @@ function jumpTo(t, fromMap = false) {
     Object.assign(x, { band: null, building: false, built: x.end <= to, said10: false, said3: false });
   }
   callouts.reset();
+  df.reset(); dfView.clear();
+  for (const p of workout.plateaus) p.done = to > p.start;
   workout.announced = -1;
   workout.engine.seek(to);
   if (workout.engine.state !== 'running') workout.engine.start();
@@ -516,27 +549,50 @@ function toast(msg) {
   el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
 }
 $('w-skip').onclick = () => { if (workout) { const s = workout.plan.segs[workout.engine.index + 1]; if (s) jumpTo(s.start); } };
-// Tap the map to jump. pointerup + a fallback click: iPhone browsers often drop "click" on SVG drawings.
-let lastMapTap = 0;
-function mapTap(e) {
-  const now = performance.now();
-  if (now - lastMapTap < 400) return;          // pointerup and click from the same tap
-  lastMapTap = now;
+// Drag along the map to pick a moment (a yellow marker shows the part you're on),
+// let go to jump there. Before the flight, it starts the workout first.
+const scrub = { on: false, seg: null };
+function scrubAt(e) {
   const plan = workout?.plan ?? preview?.plan;
-  if (!plan) return;
+  if (!plan) return null;
   const r = $('wmap').getBoundingClientRect();
-  const t = Math.max(0, Math.min(0.999, (e.clientX - r.left) / r.width)) * plan.total;
-  const s = plan.segs.find((x) => t >= x.start && t < x.end);
-  if (!s) return;
-  if (!workout) {                               // not flying yet: start the workout, then jump
-    if (!machine) { $('w-sum').textContent = 'Connect the machine (or the simulator) first, then tap the map to jump.'; return; }
+  const f = Math.max(0, Math.min(0.999, (e.clientX - r.left) / r.width));
+  const t = f * plan.total;
+  const s = plan.segs.find((x) => t >= x.start && t < x.end) ?? plan.segs[plan.segs.length - 1];
+  const hz = (workout?.hazards ?? hazardsFor(plan)).find((h) => h.index === s.index);
+  const vl = (workout?.plateaus ?? plateausFor(plan, hazardsFor(plan))).find((p) => p.index === s.index);
+  const what = hz ? (hz.type === 'cave' ? '🦇 Cave' : '🏜 Canyon') : vl ? '👾 Villains' : `${PHASES[s.phase].icon} ${PHASES[s.phase].label}`;
+  const fx = s.start / plan.total;
+  const el = $('scrub');
+  el.hidden = false; el.style.left = `${fx * 100}%`;
+  el.classList.toggle('l', fx < 0.15); el.classList.toggle('r', fx > 0.85);
+  el.firstChild.textContent = `${fmtT(s.start)} · ${what} · L${workout ? workout.engine.levelFor(s.index) : s.level}`;
+  for (const rc of $('wmap').querySelectorAll('rect[data-index]')) rc.setAttribute('stroke', Number(rc.dataset.index) === s.index ? '#ffd23f' : 'none');
+  scrub.seg = s;
+  return s;
+}
+function scrubEnd(commit) {
+  if (!scrub.on) return;
+  scrub.on = false;
+  $('scrub').hidden = true;
+  for (const rc of $('wmap').querySelectorAll('rect[data-index]')) rc.setAttribute('stroke', 'none');
+  const s = scrub.seg; scrub.seg = null;
+  if (!commit || !s) return;
+  if (!workout) {
+    if (!machine) { $('w-sum').textContent = 'Connect the machine (or the simulator) first, then pick a spot on the map.'; return; }
     $('w-go').onclick();
   }
   if (!workout || workout.finished) return;
   jumpTo(s.start, true);
 }
-$('wmap').addEventListener('pointerup', mapTap);
-$('wmap').addEventListener('click', mapTap);
+$('wmap').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  try { $('wmap').setPointerCapture(e.pointerId); } catch { /* fine */ }
+  scrub.on = true; scrubAt(e);
+});
+$('wmap').addEventListener('pointermove', (e) => { if (scrub.on) { e.preventDefault(); scrubAt(e); } });
+$('wmap').addEventListener('pointerup', () => scrubEnd(true));
+$('wmap').addEventListener('pointercancel', () => scrubEnd(false));
 function updateWorkoutHud() {
   const { engine, plan } = workout;
   const t = engine.elapsed, i = Math.max(0, engine.index);
@@ -700,7 +756,13 @@ function buildChunk(h, zFront) {
     if (deco === 'bridge') d = LIFE.bridge(W, GROUND_Y + cfg.maxalt + 6);
     if (deco === 'bats') d = LIFE.bats((lo + hi) / 2);
     if (deco === 'ring') d = LIFE.crystalGate(W, lo, hi);
-    if (d) { g.add(d); if (d.userData.animate) animated.push({ obj: d, chunk: g }); }
+    if (d) { g.add(d); if (d.userData.animate) animated.push({ obj: d, chunk: g }); addPasser(d, 30, 'rock', g); }
+  }
+  // a whoosh as the walls / stalactites rush past (every 3rd chunk)
+  if (k % 3 === 0) {
+    const mk = new THREE.Object3D();
+    mk.position.set((k % 2 ? 1 : -1) * (W - 1), cave ? hi - 2 : lo + 12, 0); g.add(mk);
+    addPasser(mk, cave ? (hi - lo) / 2 + 6 : W + 16, 'rock', g);
   }
   // the passage bends: ramps in over the first chunks
   const x = Math.min(1, (k - 1) / 4) * (cave ? 8 : 13) * Math.sin(zFront / 115);
@@ -776,13 +838,14 @@ function updateHazards(dt, t, kmh) {
   for (const e of monitor.step(dt, { band, alt: plane.alt, moving: kmh > 0.5 && !plane.onGround })) {
     if (e === 'respawn') { const a = monitor.respawnAlt(); if (a != null) { plane.flight.alt = a; plane.flight.vy = 0; } }
     if (e === 'crash') { $('flash').classList.remove('on'); void $('flash').offsetWidth; $('flash').classList.add('on'); navigator.vibrate?.([150, 60, 150]); }
+    if (e === 'clear') { df.points += monitor.runCrashes === 0 ? 50 : 20; updateScoreHud(); toast(`✓ +${monitor.runCrashes === 0 ? 50 : 20}`); }
     if (e === 'clean' || (e === 'enter' && workout)) continue;     // in a workout the part's announcement covers the entry
     if (e === 'enter') lastChatAt = t;
     callouts.hazard(e, (inside ?? lastInside)?.h.type ?? 'canyon', t, { clean: monitor.runCrashes === 0 });
     speak(callouts.pop(t));
   }
   lastInside = inside ?? lastInside;
-  $('score').textContent = monitor.crashes || monitor.cleared ? `passages ${monitor.cleared} · crashes ${monitor.crashes}` : '';
+  $('score').textContent = monitor.crashes || monitor.cleared || df.kills ? `passages ${monitor.cleared} · crashes ${monitor.crashes}${df.kills ? ` · villains ${df.kills * 2}` : ''}` : '';
   // the speed to hold: inside a passage, or the next one once announced
   const next = list.find((x) => x.band && !x.built && clock < x.end);
   const showH = inside?.h ?? next;
@@ -820,14 +883,14 @@ function spawnFlock(t) {
   f.position.set(-dir * 90, GROUND_Y + plane.alt + 6 + Math.random() * 10, z - 230);
   f.rotation.y = dir > 0 ? 0 : Math.PI;
   animated.push({ obj: f, chunk: null, until: t + 14, move: (o, dt) => { o.position.x += dir * 16 * dt; } });
-  scene.add(f);
+  scene.add(f); addPasser(f, 26, 'bird');
   callouts.sight('birds', t);
 }
 function spawnEagle(t) {
   const e = LIFE.eagle();
   const side = eagleN++ % 2 ? 1 : -1;
   const t0 = t;
-  scene.add(e);
+  scene.add(e); addPasser(e, 16, 'eagle');
   animated.push({
     obj: e, chunk: null, until: t + 8,
     move: (o, dt, now) => {
@@ -862,6 +925,78 @@ function updateLife(dt, t, open) {
   }
 }
 
+
+// ---------- villains: dogfights on the long easy parts ----------
+const sfx = new Sfx();
+const df = new Dogfight();
+const dfView = new DogfightView({ scene, sfx, jet });
+let dfFreeAt = null, dfNagAt = 0, dfPlateau = null;
+dfView.onHeart = () => dfEvents(df.passHeart());
+function dfEvents(events) {
+  const t = performance.now() / 1000;
+  for (const e of events) {
+    dfView.event(e, df);
+    callouts.dogfight(e, df);
+    if (e === 'kill') setTimeout(() => { if (df.state === 'heart') { callouts.dogfight('heart', df); speak(callouts.pop(performance.now() / 1000)); } }, 1800);
+    if (e === 'critical') sfx.alarm();
+    if (e === 'kill' || e === 'heal' || e === 'hit') toast(e === 'kill' ? `💥 +${df.killPts}` : e === 'heal' ? `❤ +${df.healPts}` : `−${df.hitPts}`);
+    if (e === 'tail') dfNagAt = t + 9;
+    log(`villains: ${e}${e === 'hit' ? ` (hull ${df.hull}%)` : ''}`);
+  }
+  if (events.length) speak(callouts.pop(t));
+  updateScoreHud();
+}
+function startDogfight() {
+  const sp = dogfightSpeeds(avgKmh ?? smoothKmh, { floor: Math.max(1, cfg.vr) });
+  dfEvents(df.start(sp));
+}
+function updateDogfight(dt, t, kmh) {
+  const airborne = !plane.onGround && plane.alt > 12;
+  if (workout && workout.engine.state === 'running' && !df.active && !dfView.busy && airborne) {
+    const clock = workout.engine.elapsed;
+    const p = workout.plateaus.find((x) => !x.done && clock >= x.start + 6 && clock < x.end);
+    if (p) { p.done = true; if (p.end - clock >= 35 && !target) { dfPlateau = p; startDogfight(); } }
+  }
+  if (!workout && dfFreeAt != null && t >= dfFreeAt && airborne && !df.active && !dfView.busy) { dfFreeAt = null; dfPlateau = null; startDogfight(); }
+  // the easy part is ending (or a passage is coming): they break off
+  if (df.tailing && ((workout && dfPlateau && workout.engine.elapsed >= dfPlateau.end - 3) || (target && target.type !== 'dogfight') || plane.onGround)) dfEvents(df.abort());
+  if (workout && workout.engine.state !== 'running' && df.tailing) { /* paused: they wait */ }
+  else dfEvents(df.step(dt, { kmh }));
+  if (df.tailing || df.state === 'loop') target = { lo: df.minK, hi: null, type: 'dogfight', attack: df.attackK, inS: 0 };
+  if (df.state === 'tail' && !df.firing && t > dfNagAt) { dfNagAt = t + 14; callouts.dogfight('attack', df); speak(callouts.pop(t)); }
+  const r = dfView.update(dt, t, { x: shipX, y: GROUND_Y + plane.alt, z, speedU: plane.speed, ground: 0 });
+  dfView.lastSpeedU = plane.speed;
+  r.status = df.state === 'approach' ? `⚠ VILLAINS BEHIND! KEEP ABOVE ${df.minK}`
+    : df.state === 'tail' ? (df.firing ? `UNDER FIRE! SPEED UP ABOVE ${df.minK}!` : df.hold > 0 ? `HOLD IT… ${Math.max(0, df.attackHoldS - df.hold).toFixed(1)}s` : `ABOVE ${df.minK} · PUSH TO ${df.attackK} TO LOOP`)
+    : df.state === 'loop' ? 'LOOP!' : df.state === 'shoot' ? 'FIRE!' : df.state === 'heart' ? '❤ FLY THROUGH THE HEART' : null;
+  r.warn = df.state === 'tail' && df.firing;
+  return r;
+}
+function updateScoreHud() {
+  $('hull').hidden = df.hull >= 100 && !df.kills && !df.active;
+  $('hull-bar').style.width = `${df.hull}%`; $('hull-v').textContent = `${df.hull}%`;
+  $('hull').classList.toggle('mid', df.hull < 70 && df.hull >= 35); $('hull').classList.toggle('low', df.hull < 35);
+  $('pts').hidden = df.points === 0 && !df.kills; $('pts-v').textContent = df.points;
+}
+$('try-villains').onclick = () => { dfFreeAt = performance.now() / 1000 + 5; log('Villains in 5 s (once you are flying)'); };
+
+// ---------- fly-by sounds: things that pass close to the ship ----------
+const passers = [];   // { obj, root, r, kind, near }
+const tmpV = new THREE.Vector3();
+function addPasser(obj, r, kind, root = obj) { passers.push({ obj, root, r, kind, near: false }); }
+for (const c of clouds) addPasser(c, 22, 'cloud');
+function updatePassers() {
+  const sp = Math.min(1, plane.speed / Math.max(1, cfg.full * KMH_U));
+  for (let i = passers.length - 1; i >= 0; i--) {
+    const p = passers[i];
+    if (!p.root.parent) { passers.splice(i, 1); continue; }
+    p.obj.getWorldPosition(tmpV);
+    const dx = tmpV.x - jet.position.x, d = tmpV.distanceTo(jet.position);
+    if (!p.near && d < p.r) { p.near = true; if (!plane.onGround && plane.speed > 5) sfx.whoosh({ pan: dx / 14, near: 1 - d / p.r, speed: sp, kind: p.kind }); }
+    else if (p.near && d > p.r * 1.6) p.near = false;
+  }
+}
+
 // ---------- big speed readout + speed tape ----------
 function updateSpeedHud(fresh, kmh) {
   const sp = $('v-speed');
@@ -871,6 +1006,7 @@ function updateSpeedHud(fresh, kmh) {
   sp.parentElement.classList.toggle('ok', !!tg && fresh && inRange);
   sp.parentElement.classList.toggle('bad', !!tg && fresh && !inRange);
   $('v-target').textContent = !tg ? (avgKmh != null && workout ? `avg ${avgKmh.toFixed(1)}` : '')
+    : tg.type === 'dogfight' ? `ABOVE ${tg.lo} · LOOP ${tg.attack}`
     : tg.hi != null ? `KEEP ${tg.lo}–${tg.hi}` : `KEEP ABOVE ${tg.lo}`;
   // tape: 0 … a bit above "full altitude" speed
   const max = Math.max(cfg.full * 1.3, kmh + 1, 6);
@@ -882,9 +1018,11 @@ function updateSpeedHud(fresh, kmh) {
   }
   $('g-band').hidden = !tg;
   if (tg) { $('g-band').style.bottom = pct(tg.lo); $('g-band').style.top = tg.hi != null ? `${100 - Math.min(100, (tg.hi / max) * 100)}%` : '0'; $('g-band').classList.toggle('cave', tg.type === 'cave'); }
+  $('g-atk').hidden = !(tg && tg.attack);
+  if (tg && tg.attack) $('g-atk').style.bottom = pct(tg.attack);
   $('g-me').style.bottom = pct(fresh ? kmh : 0);
   $('g-me').classList.toggle('out', !!tg && !inRange);
 }
 const tape = { max: 0 };
 
-window.__lab = { monitor, plane, jet, chunks, get target() { return target; }, get jetState() { return jetState; } };   // for debugging in the browser console
+window.__lab = { monitor, plane, jet, chunks, df, dfView, get target() { return target; }, get jetState() { return jetState; } };   // for debugging in the browser console

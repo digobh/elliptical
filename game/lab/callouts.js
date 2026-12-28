@@ -6,7 +6,7 @@
 // 10-second warning before resistance goes up, then altitude feedback, then a
 // motivation line every minute or so. Never two lines within a few seconds.
 
-import { spokenDuration } from '../../src/ui/voice.js?v=63';
+import { spokenDuration } from '../../src/ui/voice.js?v=65';
 
 export const LINES = {
   ready: ['Engines on. Start pedalling and build up speed down the runway.'],
@@ -70,6 +70,21 @@ export const LINES = {
   lastOne: ['Last leg of the flight. Give it everything.'],
   finished: ["That's the workout done! Ease off and bring her in to land.", 'Workout complete! Slow down and let her land.'],
   landedEnd: ['Smooth landing. Great flight, captain!', 'And we are down. What a flight. Well done!'],
+  // villains on the easy stretches
+  dogfight: {
+    approach: (lo, hi) => [`Bandits on our tail! Two of them. Keep above ${lo} or they'll open fire. Push to ${hi} and we'll loop behind them!`, `Heads up, captain, we've got company! Stay above ${lo}. Hit ${hi} to flip the tables on them!`, `Villains closing in from behind! Don't drop below ${lo}. Ready to turn the tables? Push to ${hi}!`],
+    firing: (lo) => [`They're firing! Speed up, above ${lo}!`, `We're taking fire! Get above ${lo}!`, `Shots incoming! More speed, more speed!`],
+    ceasefire: ['Good, they lost their aim. Now push for the loop!', "That's better, they can't hit us. Want to take them out?"],
+    attack: (hi) => [`Push to ${hi} and hold it, we'll loop right behind them!`, `Come on, ${hi}! Let's give them a surprise.`],
+    loop: ['Hang on! Looping over!', 'Full power! Over the top we go!', 'Pull up, pull up! Loop!'],
+    shoot: ["We're behind them! Fire!", 'Got them in our sights! Fire!'],
+    kill: ['Direct hit! Both down!', 'Boom! Splash two!', "Got 'em! Look at them go down!"],
+    heart: ['Fly through the heart to repair the ship!', 'A cloud heart! Straight through it for repairs!'],
+    heal: ['Ship repaired, good as new!', 'All systems green. Lovely!'],
+    bonus: ['Not a scratch, bonus points!'],
+    gone: ['They gave up. Cowards!', "They've broken off. Lucky them."],
+    critical: ['Hull critical! Keep your speed up, captain!', 'We are badly damaged! Speed up!'],
+  },
   motivate: [
     'Looking good up there, captain.', 'Smooth flying. Keep that rhythm.', 'Strong legs, strong engines.',
     "You're doing great. Keep the throttle open.", 'Steady hands, steady pace.', 'This is your sky. Own it.',
@@ -148,6 +163,24 @@ export class Callouts {
     if ((e === 'low' || e === 'high') && t - (this.warnAt ?? -Infinity) > 4) { this.warnAt = t; this._say(e, LINES[e], 3); }
     if (e === 'crash') { this.queue = this.queue.filter((q) => q.key !== 'low' && q.key !== 'high'); this._say('crash', LINES.crash, 3); }
     if (e === 'clear') this._say(clean ? 'clean' : 'cleared', clean ? LINES.clean : LINES.cleared, 2);
+  }
+
+  /** Villain encounter events (see Dogfight). */
+  dogfight(e, { minK, attackK } = {}) {
+    const L = LINES.dogfight;
+    if (e === 'approach') { this.queue = this.queue.filter((q) => q.prio >= 3); this._say('df-approach', L.approach(minK, attackK), 3); }
+    if (e === 'firing') this._say('df-firing', L.firing(minK), 3);
+    if (e === 'ceasefire') this._say('df-cease', L.ceasefire, 2);
+    if (e === 'attack') this._say('df-attack', L.attack(attackK), 2);
+    if (e === 'critical') this._say('df-critical', L.critical, 3);
+    if (e === 'loop') { this.queue = []; this._say('df-loop', L.loop, 3); }
+    if (e === 'shoot') this._say('df-shoot', L.shoot, 3);
+    if (e === 'kill') this._say('df-kill', L.kill, 3);
+    if (e === 'heart') this._say('df-heart', L.heart, 3);
+    if (e === 'repaired' || e === 'heal') this.queue = this.queue.filter((q) => q.key !== 'df-heart');
+    if (e === 'repaired') this._say('df-heal', L.heal, 3);
+    if (e === 'heal') this._say('df-bonus', L.bonus, 2);
+    if (e === 'gone') this._say('df-gone', L.gone, 2);
   }
 
   finished() { this._say('finished', LINES.finished, 3); }

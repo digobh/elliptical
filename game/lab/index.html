@@ -41,12 +41,22 @@
     body.flying .wrap { height: 100dvh; display: flex; flex-direction: column; padding: 6px 8px; max-width: none; }
     body.flying .wrap > :not(#workout):not(.stage) { display: none; }
     body.flying #workout { margin: 0 0 6px; padding: 6px 8px; }
-    body.flying #workout > :not(#w-hud):not(#wmap) { display: none; }
+    body.flying #workout > :not(#w-hud):not(.mapwrap) { display: none; }
     body.flying .wmap { height: 78px; margin-top: 4px; }
     body.flying .stage { flex: 1; min-height: 0; }
     body.flying canvas { height: 100%; }
     body.flying .gauge { top: 60px; }
-    .wmap { width: 100%; height: 170px; display: block; margin-top: 6px; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    .wmap { width: 100%; height: 170px; display: block; margin-top: 6px; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+    .mapwrap { position: relative; }
+    .scrub { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: #ffd23f; box-shadow: 0 0 6px #ffd23f; pointer-events: none; }
+    .scrub span { position: absolute; bottom: calc(100% - 14px); left: 0; transform: translateX(-50%); background: #ffd23f; color: #111; font-weight: 800; font-size: 12px; padding: 2px 7px; border-radius: 8px; white-space: nowrap; }
+    .scrub.l span { transform: none; } .scrub.r span { transform: translateX(-100%); }
+    .simpad { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .simpad button { width: 52px; height: 52px; border-radius: 26px; font-size: 22px; padding: 0; background: #000a; border: 2px solid #fff6; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+    .simpad div { text-align: center; text-shadow: 0 1px 3px #000; line-height: 1; } .simpad b { font-size: 16px; display: block; } .simpad small { font-size: 9px; color: #fffa; }
+    .hull { display: flex; align-items: center; gap: 4px; } .hull i { display: inline-block; width: 44px; height: 6px; border-radius: 3px; background: #0008; overflow: hidden; }
+    .hull i u { display: block; height: 100%; background: #3ddc97; transition: width .3s; } .hull.mid i u { background: #ffd23f; } .hull.low i u { background: #ff3b2f; }
+    .gauge s { position: absolute; left: -4px; right: -4px; height: 3px; background: #ff3b5c; box-shadow: 0 0 6px #ff3b5c; transform: translateY(50%); }
     .toast { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); background: #000b; padding: 8px 14px; border-radius: 20px; font-weight: 700; opacity: 0; pointer-events: none; white-space: nowrap; }
     .toast.on { animation: toast 1.8s ease-out; }
     @keyframes toast { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
@@ -94,14 +104,15 @@
       <b id="w-phase">–</b><span>L<b id="w-lvl">–</b></span><span>part <b id="w-left">–</b></span><span>left <b id="w-total">–</b></span>
       <span class="wbtns"><button id="w-go2" class="mini" title="Pause / resume">⏸</button><button id="w-skip" class="mini" title="Next part" hidden>⏭</button><button id="w-stop" class="mini" title="Stop" hidden>✕</button></span>
     </div>
-    <svg id="wmap" class="wmap"></svg>
+    <div class="mapwrap"><svg id="wmap" class="wmap"></svg><div id="scrub" class="scrub" hidden><span></span></div></div>
     <div id="w-sum" class="sum"></div>
     <div class="row" style="margin-top:8px"><button id="w-go" class="primary">Fly this workout</button></div>
     <div class="sum hint">Tap any part of the map to jump there (it starts the flight if needed). Tapping a canyon or cave drops you 12 s before its entrance.</div>
     <details class="legend"><summary>How to read the map</summary>
       Bars = resistance level over time (blue warm-up, orange work, green recovery, purple cool-down).
       Top strip = what the plane does: 🛫 take-off, ↗ climb (level goes up), → cruise, ↘ descent (level goes down), 〰 glide (recovery), 🛬 landing (cool-down).
-      Second row = passages: <b style="color:#c0703a">canyon</b> (keep ABOVE a speed or you sink into the rocks) and <b style="color:#9b7bff">cave</b> (keep INSIDE a speed window: too slow hits the floor, too fast the ceiling).
+      Second row = passages: <b style="color:#c0703a">canyon</b> (keep ABOVE a speed or you sink into the rocks) and <b style="color:#9b7bff">cave</b> (keep INSIDE a speed window: too slow hits the floor, too fast the ceiling), and <b style="color:#d8324a">villains</b> on long easy parts (stay above the red line, push to the attack speed to loop behind them).
+      Drag your finger along the map to pick a moment; let go to jump there.
       Your speed still sets your height: keep your pace when the resistance rises and you keep flying high.
     </details>
   </div>
@@ -110,14 +121,15 @@
     <canvas id="c"></canvas>
     <div class="hud">
       <div class="spd"><b id="v-speed">–</b><span>km/h</span><em id="v-target"></em></div>
-      <div class="mini-stats"><span><b id="v-alt">0</b> m</span><span><b id="v-cad">–</b> spm</span></div>
+      <div class="mini-stats"><span><b id="v-alt">0</b> m</span><span><b id="v-cad">–</b> spm</span><span id="hull" class="hull" hidden><i><u id="hull-bar" style="width:100%"></u></i><b id="hull-v">100%</b></span><span id="pts" hidden>★ <b id="pts-v">0</b></span></div>
     </div>
     <div id="v-state" class="state">ON THE RUNWAY</div>
     <div class="rollbar"><i id="roll"></i></div>
-    <div id="gauge" class="gauge" hidden><div id="g-ticks" class="ticks"></div><i id="g-band"></i><b id="g-me"></b></div>
+    <div id="gauge" class="gauge" hidden><div id="g-ticks" class="ticks"></div><i id="g-band"></i><s id="g-atk" hidden></s><b id="g-me"></b></div>
     <div id="flash" class="flash"></div>
     <div id="score" class="score"></div>
     <div id="toast" class="toast"></div>
+    <div id="simpad" class="simpad" hidden><button id="sp-up" aria-label="faster">▲</button><div><b id="sp-v">0.0</b><small>km/h</small></div><button id="sp-dn" aria-label="slower">▼</button></div>
   </div>
   <div id="raw" class="raw">No machine data yet.</div>
 
@@ -142,8 +154,8 @@
 
   <div class="card">
     <h2>Canyons &amp; caves (free flight)</h2>
-    <div class="row"><button id="try-canyon">Try a canyon</button><button id="try-cave">Try a cave</button></div>
-    <div class="sum">Starts 27 s after you tap, lasts 40 s. You hear the speed range 25 s before, a countdown at 10 s, then hold your pace inside it. In a workout they come from the hard parts automatically.</div>
+    <div class="row"><button id="try-canyon">Try a canyon</button><button id="try-cave">Try a cave</button><button id="try-villains">Villains!</button></div>
+    <div class="sum">Starts 27 s after you tap, lasts 40 s. You hear the speed range 25 s before, a countdown at 10 s, then hold your pace inside it. In a workout they come from the hard parts automatically. <b>Villains!</b> sends two raiders after you in 5 s (in a workout they show up on the long easy parts): stay above the red line or they fire; push to the attack speed for 1.5 s to loop behind them and shoot them down.</div>
   </div>
 
   <div class="card">
@@ -154,6 +166,6 @@
 
   <div class="card"><h2>Log</h2><div id="log" class="log"></div></div>
 </div>
-<script type="module" src="lab.js?v=63"></script>
+<script type="module" src="lab.js?v=65"></script>
 </body>
 </html>
