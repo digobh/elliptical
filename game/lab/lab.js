@@ -3,28 +3,28 @@
 //   below "take off at" → on the runway; at "full altitude at" → max height.
 // Everything is shown on screen so the real machine data can be checked.
 
-import { pickAndConnect } from '../../src/ble/connect.js?v=66';
-import { SimulatedMachine } from '../../src/ble/simulator.js?v=66';
-import { describeError } from '../../src/errors.js?v=66';
-import { THREE, PAL } from '../assets/kit.js?v=66';
-import { AIRCRAFT } from '../assets/aircraft.js?v=66';
-import { SignalFilter, Aircraft } from './flight-model.js?v=66';
-import { flightPlan, PHASES } from './flight-plan.js?v=66';
-import { renderWorkoutMap } from './workout-map.js?v=66';
-import { Callouts } from './callouts.js?v=66';
-import { hazardsFor, bandFor, HazardMonitor } from './hazards.js?v=66';
-import { jitter } from '../assets/kit.js?v=66';
-import * as LIFE from './world-life.js?v=66';
-import { applyDuration, durationLimits } from '../../src/workout/duration.js?v=66';
-import { totalDuration } from '../../src/workout/circuits.js?v=66';
-import { CIRCUITS, pctToLevel } from '../../src/workout/circuits.js?v=66';
-import { WorkoutEngine } from '../../src/workout/engine.js?v=66';
-import { DIFFICULTIES, ceilingFor, applyDifficulty } from '../../src/workout/difficulty.js?v=66';
-import { Voice } from '../../src/ui/voice.js?v=66';
-import { VALLEY } from '../assets/valley.js?v=66';
-import { Sfx } from './sfx.js?v=66';
-import { Dogfight, plateausFor, dogfightSpeeds } from './dogfight.js?v=66';
-import { DogfightView } from './dogfight-view.js?v=66';
+import { pickAndConnect } from '../../src/ble/connect.js?v=67';
+import { SimulatedMachine } from '../../src/ble/simulator.js?v=67';
+import { describeError } from '../../src/errors.js?v=67';
+import { THREE, PAL } from '../assets/kit.js?v=67';
+import { AIRCRAFT } from '../assets/aircraft.js?v=67';
+import { SignalFilter, Aircraft } from './flight-model.js?v=67';
+import { flightPlan, PHASES } from './flight-plan.js?v=67';
+import { renderWorkoutMap } from './workout-map.js?v=67';
+import { Callouts } from './callouts.js?v=67';
+import { hazardsFor, bandFor, HazardMonitor } from './hazards.js?v=67';
+import { jitter } from '../assets/kit.js?v=67';
+import * as LIFE from './world-life.js?v=67';
+import { applyDuration, durationLimits } from '../../src/workout/duration.js?v=67';
+import { totalDuration } from '../../src/workout/circuits.js?v=67';
+import { CIRCUITS, pctToLevel } from '../../src/workout/circuits.js?v=67';
+import { WorkoutEngine } from '../../src/workout/engine.js?v=67';
+import { DIFFICULTIES, ceilingFor, applyDifficulty } from '../../src/workout/difficulty.js?v=67';
+import { Voice } from '../../src/ui/voice.js?v=67';
+import { VALLEY } from '../assets/valley.js?v=67';
+import { Sfx } from './sfx.js?v=67';
+import { Dogfight, plateausFor, dogfightSpeeds } from './dogfight.js?v=67';
+import { DogfightView } from './dogfight-view.js?v=67';
 
 const $ = (id) => document.getElementById(id);
 const log = (m) => { $('log').textContent = `${new Date().toLocaleTimeString()} ${m}\n${$('log').textContent}`.slice(0, 5000); };

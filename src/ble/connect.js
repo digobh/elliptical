@@ -1,9 +1,9 @@
 // One "Connect" button for every supported machine: ask the user to pick a
 // device, then choose the driver from the services it actually exposes.
 
-import { FtmsMachine } from './ftms-device.js?v=66';
-import { IfitMachine } from './ifit-device.js?v=66';
-import { IFIT } from './ifit-protocol.js?v=66';
+import { FtmsMachine } from './ftms-device.js?v=67';
+import { IfitMachine } from './ifit-device.js?v=67';
+import { IFIT } from './ifit-protocol.js?v=67';
 
 const FTMS = '00001826-0000-1000-8000-00805f9b34fb';
 
@@ -12,6 +12,11 @@ const FTMS = '00001826-0000-1000-8000-00805f9b34fb';
 const isBluefy = () => /Bluefy/i.test(navigator.userAgent);
 
 export async function pickAndConnect({ encoding, rawLog, onLog }) {
+  if (!navigator.bluetooth?.requestDevice) {
+    throw new Error(/iPhone|iPad|iPod/i.test(navigator.userAgent)
+      ? 'This browser has no Bluetooth. On iPhone, open this page in the Bluefy app (Safari and Chrome on iPhone cannot connect to the machine). You can still try the game with the Simulator.'
+      : 'This browser has no Bluetooth. Use Chrome or Edge (or Bluefy on iPhone). You can still try the game with the Simulator.');
+  }
   const device = await navigator.bluetooth.requestDevice(
     isBluefy()
       ? { acceptAllDevices: true }
