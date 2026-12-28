@@ -497,6 +497,7 @@ function jumpTo(t, fromMap = false) {
   clearPassages();
   nextChunkZ = null;                             // build the scenery from here, not 380 m out
   avgKmh = null;                                 // the next window follows how fast you're going now
+  workout.bandHold = to + 4;                     // ...measured over a few seconds after the jump
   for (const x of workout.hazards) {
     Object.assign(x, { band: null, building: false, built: x.end <= to, said10: false, said3: false });
   }
@@ -733,7 +734,7 @@ function updateHazards(dt, t, kmh) {
   for (const h of list) {
     if (h.built || clock >= h.end) continue;
     // 25 s ahead: the window, around your recent average speed
-    if (!h.band && clock >= h.start - HEADS_UP) {
+    if (!h.band && clock >= h.start - HEADS_UP && clock >= (workout?.bandHold ?? 0)) {
       setBand(h, kmh);
       if (h.start - clock > 12) { callouts.ahead(h.type, h.loK, h.hiK); speak(callouts.pop(t)); }
     }
